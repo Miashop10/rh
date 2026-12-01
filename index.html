@@ -22,7 +22,7 @@
 </style>
 <script>
   /* Mantenha igual à constante VERSAO do Codigo.gs a cada publicação. */
-  const VERSAO_APP = '2026.11.26a';
+  const VERSAO_APP = '2026.12.01a';
 
   const API = 'https://script.google.com/macros/s/AKfycby4rQxdK27S7N_Iz7v-XdFLCsq25lrHAkNI_W1hXPTp_f0XK5gBL-Nj9EYJqNmVAEQ4/exec';
 
@@ -293,6 +293,45 @@ select.campo,input.campo{
 .tab-rel td.col-ativa{font-weight:700;background:rgba(0,0,0,.03)}
 .tab-rel .rel-nome{font-weight:600}
 .tab-rel tbody tr:hover{background:var(--fundo2)}
+/* Escala: a grade do mês. Um dia é uma coluna estreita, e a cor diz o que
+   é sem precisar ler a letra — é um quadro que se olha de longe. */
+.tab-escala{border-collapse:collapse;font-size:12px}
+.tab-escala th,.tab-escala td{border:1px solid var(--linha);padding:3px 4px;text-align:center}
+.tab-escala thead th{background:var(--fundo2);font-size:10px;line-height:1.2;
+  position:sticky;top:0;z-index:2}
+.tab-escala thead th span{display:block;font-size:9px;color:var(--apagado);
+  text-transform:uppercase}
+.tab-escala thead th.dom{background:#fde8e8}
+.tab-escala thead th.sab{background:#fff4e0}
+.tab-escala .col-fixa{position:sticky;left:0;background:var(--cartao);text-align:left;
+  min-width:200px;z-index:1}
+.tab-escala .esc-nome{font-weight:600;white-space:nowrap}
+.tab-escala .esc-nome small{color:var(--apagado);font-weight:400;margin-left:6px}
+.tab-escala .col-conta{background:var(--fundo2);white-space:nowrap}
+.cel-esc{cursor:pointer;font-weight:700;width:26px}
+.cel-esc.abre{background:#dbeafe;color:#1e40af}
+.cel-esc.fecha{background:#ede9fe;color:#5b21b6}
+.cel-esc.folga{background:#f1f5f9;color:var(--apagado)}
+.cel-esc.off{background:repeating-linear-gradient(45deg,#f8fafc,#f8fafc 3px,#eef2f7 3px,#eef2f7 6px)}
+.cel-esc:hover{outline:2px solid var(--texto);outline-offset:-2px}
+.esc-legenda{display:flex;gap:16px;flex-wrap:wrap;align-items:center;padding:10px 2px;
+  font-size:12px;color:var(--apagado)}
+.esc-legenda i{display:inline-block;width:12px;height:12px;border-radius:3px;
+  margin-right:5px;vertical-align:-2px;border:1px solid var(--linha)}
+.esc-legenda i.abre{background:#dbeafe}
+.esc-legenda i.fecha{background:#ede9fe}
+.esc-legenda i.folga{background:#f1f5f9}
+.esc-legenda i.off{background:#eef2f7}
+.esc-tipo{font-size:12px;font-weight:700;padding:4px 10px;border-radius:999px;
+  background:var(--fundo2);color:var(--apagado)}
+.esc-tipo.shop{background:#ede9fe;color:#5b21b6}
+.t-abre{color:#1e40af}
+.t-fecha{color:#5b21b6}
+.esc-dias{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
+.esc-dia{display:flex;align-items:center;gap:6px;padding:7px 11px;border:1px solid var(--linha);
+  border-radius:8px;cursor:pointer;font-size:13px}
+.esc-dia:has(input:checked){background:var(--fundo2);border-color:var(--texto);font-weight:600}
+.aviso.ok{background:#e8f6ec;border-color:#b7e0c3;color:#1a6b33}
 .fe-novo input[type=date]{width:170px;flex:none}
 .link-acao.perigo{color:var(--vermelho)}
 .tab-aviso .col-obs-livre{min-width:240px}
@@ -689,6 +728,9 @@ select.g-campo.sem{color:var(--ambar)}
 }
 .cel-cont::placeholder{color:#b9c0c8;font-style:italic}
 .cel-cont:focus{background:#fffdf5}
+/* Célula que só acompanha outra aba: dá para ver que não se digita nela. */
+.cel-cont.derivado{background:#f1f5f9;color:var(--tinta);font-style:italic;cursor:not-allowed}
+.cel-cont.derivado:focus{background:#f1f5f9}
 .cel-obs{padding:5px 7px;font-size:13px;width:100%;min-width:150px}
 .cel-obs:focus{background:#fffdf5}
 
@@ -1303,7 +1345,10 @@ const S = {
   /* a aba Relatórios soma vários meses no servidor; guarda o que veio,
      o período pedido e por qual coluna a lista está ordenada */
   rel:{linhas:[], periodo:null, chave:'', ordem:'faltas', crescente:false,
-       carregando:false, erro:''}
+       carregando:false, erro:''},
+  escalaConfig:[],
+  /* a escala do mês: qual filial está aberta na tela e o que veio do servidor */
+  escala:{filial:'', linhas:[], chave:''}
 };
 
 const ROTULO_ABA = {
@@ -1318,6 +1363,7 @@ const ROTULO_ABA = {
   AVISO_PREVIO:'Aviso prévio',
   FERIAS:'Férias',
   RELATORIOS:'Relatórios',
+  ESCALA:'Escala',
   CANDIDATOS:'Candidatos em teste'
 };
 
@@ -1877,6 +1923,7 @@ function aplicarCarga(d){
   S.avisos = d.avisos || [];
   S.ferias = d.ferias || [];
   S.conferidosAntes = d.conferidosAntes || [];
+  S.escalaConfig = d.escalaConfig || [];
   S.candidatos = d.candidatos || [];
   S.grupos = d.grupos || [];
   /* A folha e os lançamentos vêm junto com a carga, para a aba abrir na hora
@@ -1891,15 +1938,27 @@ function aplicarCarga(d){
     d.folha.forEach(l=>{ S.folha.linhas[l.funcionarioId] = l; });
     S.folha.competencia = S.competencia;
   }
-  if(d.contabilidade && S.cont.competencia !== S.competencia){
-    S.cont.linhas = {};
-    (d.contabilidade.linhas||[]).forEach(l=>{ S.cont.linhas[l.funcionarioId] = l; });
+  if(d.contabilidade){
+    /* AQUI ESTAVA O DEFEITO DA PREMIAÇÃO. Tudo isto só rodava quando a
+       competência mudava, para não jogar fora o que o RH estivesse
+       digitando na folha. Mas isso vale para as LINHAS digitadas, não para
+       os dias batidos e as quebras, que são lidos de outras abas e não se
+       digitam aqui. Resultado: quem marcava mais um dia batido e voltava à
+       folha no mesmo mês continuava vendo o total antigo — 200 na folha
+       contra 450 na Premiação — porque a lista de dias nunca era relida.
+       Agora as origens se atualizam sempre; só as linhas digitadas é que
+       dependem da virada do mês. */
     S.cont.apuracoes = d.contabilidade.apuracoes || [];
     S.cont.comissoes = d.contabilidade.comissoes || [];
     S.cont.quebras = d.contabilidade.quebras || [];
-    S.cont.competencia = S.competencia;
-    S.cont.autoFeito = null;
-    preencherAutomatico();
+    if(S.cont.competencia !== S.competencia){
+      S.cont.linhas = {};
+      (d.contabilidade.linhas||[]).forEach(l=>{ S.cont.linhas[l.funcionarioId] = l; });
+      S.cont.competencia = S.competencia;
+      S.cont.autoFeito = null;
+      preencherAutomatico();
+    }
+    sincronizarDerivados();
   }
   if(S.folha.competencia && S.folha.competencia !== S.competencia) S.folha.competencia = null;
   if(S.com.competencia && S.com.competencia !== S.competencia) S.com.competencia = null;
@@ -2388,6 +2447,11 @@ function desenhar(){
   else if(S.aba==='VT_VR') c.innerHTML = telaVtVr();
   else if(S.aba==='AVISO_PREVIO') c.innerHTML = telaAvisoPrevio();
   else if(S.aba==='FERIAS') c.innerHTML = telaFerias();
+  else if(S.aba==='ESCALA'){
+    c.innerHTML = telaEscala();
+    /* a escala do mês vem do servidor na primeira vez e ao trocar de mês */
+    if(podeAprovar()) carregarEscala(false);
+  }
   else if(S.aba==='RELATORIOS'){
     c.innerHTML = telaRelatorios();
     /* busca o resumo na primeira vez que a aba abre, e depois só quando o
@@ -2405,6 +2469,7 @@ function desenhar(){
   if(S.aba==='AVISO_PREVIO') ligarAvisoPrevio();
   if(S.aba==='FERIAS') ligarFerias();
   if(S.aba==='RELATORIOS') ligarRelatorios();
+  if(S.aba==='ESCALA') ligarEscala();
   if(S.aba==='CANDIDATOS') ligarCandidatos();
   /* por último: mede a tabela já montada e encolhe o que não couber */
   ligarZoom();
@@ -3833,6 +3898,12 @@ function abrirFuncionario(id, extra){
             </select>
           </div>
         </div>
+        <div><label class="campo-lbl" for="fSexo">Sexo</label>
+          <select class="entrada" id="fSexo">
+            <option value="" ${!f.sexo?'selected':''}>Não informado</option>
+            <option value="F" ${f.sexo==='F'?'selected':''}>Feminino</option>
+            <option value="M" ${f.sexo==='M'?'selected':''}>Masculino</option>
+          </select></div>
         <div><label class="campo-lbl" for="fVale">Recebe vale mensal</label>
           <select class="entrada" id="fVale">
             <option value="SIM" ${f.recebeVale!=='NAO'?'selected':''}>Sim</option>
@@ -3977,6 +4048,9 @@ function abrirFuncionario(id, extra){
       agencia: el.querySelector('#fAgencia').value.trim(),
       conta: el.querySelector('#fConta').value.trim(),
       tipoConta: el.querySelector('#fTipoConta').value,
+      /* usado pela escala: a regra de domingos muda conforme o sexo. Em
+         branco, o gerador aplica a regra de 1 domingo. */
+      sexo: el.querySelector('#fSexo').value,
       recebeVale: el.querySelector('#fVale').value,
       /* O valor passa a nascer no cadastro. Antes só existia depois de alguém
          digitar o vale na aba Folha, e por isso o recém-admitido ficava de
@@ -5368,7 +5442,7 @@ function linhaUsuario(u, novo){
   const quantos = u.papel !== 'GERENTE' || !u.filial
     ? null
     : S.funcionarios.filter(f=>chaveFilial(f.filial) === chaveFilial(u.filial)).length;
-  const chips = ['ANEXAR','FUNCIONARIOS','EX_FUNCIONARIOS','HORAS_EXTRAS','COMISSOES','QUEBRAS','FOLHA','VT_VR','AVISO_PREVIO','FERIAS','CANDIDATOS','RELATORIOS'].map(a=>
+  const chips = ['ANEXAR','FUNCIONARIOS','EX_FUNCIONARIOS','HORAS_EXTRAS','COMISSOES','QUEBRAS','FOLHA','VT_VR','AVISO_PREVIO','FERIAS','CANDIDATOS','RELATORIOS','ESCALA'].map(a=>
     `<button class="chip ${abas.includes(a)?'on':''}" data-chip="${a}">${ROTULO_ABA[a]}</button>`).join('');
   return `<tr data-user="${u.id}" ${novo?'data-novo="1"':''}>
     <td>
@@ -6767,6 +6841,619 @@ async function exportarRelatorioExcel(){
   toast('Horas em decimal (1:30 vira 1,5), para a planilha somar.');
 }
 
+/* ==================================================================
+   ESCALA DE TRABALHO
+   Monta a escala do mês por filial. Montar escala é problema de
+   restrição, e restrição mal resolvida só aparece no mês seguinte com
+   gente reclamando de folga — por isso o gerador tem a sua própria
+   bateria de provas, em prova-gerador.js, que lê estas funções daqui
+   e as roda contra mais de cem combinações de mês, loja e equipe.
+
+   As regras, na ordem em que mandam:
+   1. toda semana, 2 folgas por funcionário (regra rígida do RH)
+   2. loja que abre domingo: mulher folga 2 domingos no mês,
+      homem folga pelo menos 1
+   3. shopping: evitar folga no sábado, o dia de maior movimento
+   4. a loja precisa de gente na abertura e no fechamento todo dia aberto
+   ================================================================== */
+
+/* ---------- utilidades de data, sem fuso ---------- */
+function diasDoMes(comp) {
+  const [a, m] = comp.split('-').map(Number);
+  const total = new Date(a, m, 0).getDate();
+  const dias = [];
+  for (let d = 1; d <= total; d++) {
+    const data = new Date(a, m - 1, d);
+    dias.push({ dia: d, semana: data.getDay() });   /* 0 = domingo */
+  }
+  return dias;
+}
+
+/* A semana do varejo começa no domingo. Dentro de um mês, a primeira e a
+   última costumam estar cortadas; cada pedaço continua sendo uma semana
+   para a conta das folgas. */
+function semanasDoMes(comp) {
+  const dias = diasDoMes(comp);
+  const semanas = [];
+  let atual = [];
+  dias.forEach(d => {
+    if (d.semana === 0 && atual.length) { semanas.push(atual); atual = []; }
+    atual.push(d);
+  });
+  if (atual.length) semanas.push(atual);
+  return semanas;
+}
+
+const ABERTURA = 'A', FECHAMENTO = 'F', FOLGA = '-', FECHADA = '.';
+
+/* Quantas folgas uma semana pede. Semana inteira: duas, como o RH exigiu.
+   Semana cortada pela virada do mês: proporcional, senão um pedaço de três
+   dias levaria duas folgas e a loja ficaria sem gente. */
+function folgasDaSemana(diasAbertosNaSemana, diasDaSemana) {
+  if (diasDaSemana >= 7) return 2;
+  /* O teto é "dias abertos menos um": numa semana cortada com um único dia
+     aberto — 1º de janeiro de 2027 caiu numa sexta, e a loja de rua não
+     abre sábado — pedir uma folga a cada um significaria fechar a loja
+     naquele dia. O descanso dessa semana está quase todo no mês anterior. */
+  const teto = Math.max(0, diasAbertosNaSemana - 1);
+  return Math.min(teto, Math.round(2 * diasDaSemana / 7));
+}
+
+/* ====================================================================
+   O gerador
+   equipe: [{id, nome, sexo}]   sexo 'F', 'M' ou '' (vazio = regra do homem)
+   cfg:    {dias:[0..6], tipoLoja:'RUA'|'SHOPPING', porTurno:n}
+   ==================================================================== */
+function gerarEscala(comp, equipe, cfg) {
+  const dias = diasDoMes(comp);
+  const abertos = new Set(cfg.dias);
+  const semanas = semanasDoMes(comp);
+  const abreDomingo = abertos.has(0);
+  const ehShopping = cfg.tipoLoja === 'SHOPPING';
+
+  /* turno fixo no mês: quem abre, abre. Trocar de turno todo dia é o que
+     mais gera reclamação de escala, e a lei do descanso entre jornadas
+     (11 horas) fica mais fácil de respeitar com turno estável. */
+  const turnoDe = {};
+  equipe.forEach((f, i) => { turnoDe[f.id] = i % 2 === 0 ? ABERTURA : FECHAMENTO; });
+
+  /* a grade começa com todo mundo trabalhando nos dias abertos */
+  const grade = {};
+  equipe.forEach(f => {
+    grade[f.id] = dias.map(d => abertos.has(d.semana) ? turnoDe[f.id] : FECHADA);
+  });
+
+  const porDia = (indice) => equipe.filter(f => grade[f.id][indice] !== FOLGA &&
+                                                grade[f.id][indice] !== FECHADA);
+  const temTurno = (indice, t) => porDia(indice).some(f => turnoDe[f.id] === t);
+
+  /* Pode folgar? Só se a loja não ficar sem abertura ou sem fechamento.
+     Com equipe pequena isso trava folgas, e é melhor travar e avisar do que
+     gerar uma escala que deixa a loja sem quem abra. */
+  function podeFolgar(f, indice) {
+    const g = grade[f.id];
+    if (g[indice] === FOLGA || g[indice] === FECHADA) return false;
+    const meuTurno = turnoDe[f.id];
+    const outros = porDia(indice).filter(x => x.id !== f.id);
+    return outros.some(x => turnoDe[x.id] === meuTurno);
+  }
+
+  function folgar(f, indice) {
+    if (!podeFolgar(f, indice)) return false;
+    grade[f.id][indice] = FOLGA;
+    return true;
+  }
+
+  /* ---- 1. os domingos, que são a regra mais apertada ----
+     Mulher folga 2, homem 1. Distribui por rodízio para a loja não ficar
+     com todas as mulheres fora no mesmo domingo. */
+  if (abreDomingo) {
+    const domingos = dias.map((d, i) => ({ d, i }))
+      .filter(x => x.d.semana === 0 && abertos.has(0));
+    const querem = equipe.map(f => ({
+      f, quantos: (f.sexo === 'F' ? 2 : 1), dados: 0
+    }));
+    /* atende primeiro quem precisa de mais domingos: sobra menos para o fim */
+    querem.sort((a, b) => b.quantos - a.quantos);
+    let volta = 0;
+    while (querem.some(q => q.dados < q.quantos)) {
+      let deuAlgum = false;
+      for (const q of querem) {
+        if (q.dados >= q.quantos) continue;
+        /* o domingo menos usado ainda disponível para esta pessoa */
+        const ordem = domingos
+          .filter(x => grade[q.f.id][x.i] !== FOLGA)
+          .sort((x, y) => porDia(y.i).length - porDia(x.i).length);
+        const achou = ordem.find(x => folgar(q.f, x.i));
+        if (achou) { q.dados++; deuAlgum = true; }
+      }
+      if (!deuAlgum) break;          /* equipe pequena demais: avisa depois */
+      if (++volta > 10) break;
+    }
+  }
+
+  /* ---- 2. completar 2 folgas por semana ----
+     O sábado de shopping fica por último, e o dia com mais gente primeiro:
+     assim a folga cai onde menos faz falta. */
+  semanas.forEach(semana => {
+    const indices = semana.map(d => d.dia - 1);
+    const abertosNaSemana = semana.filter(d => abertos.has(d.semana)).length;
+    const alvo = folgasDaSemana(abertosNaSemana, semana.length);
+
+    equipe.forEach(f => {
+      const jaTem = () => indices.filter(i => grade[f.id][i] === FOLGA).length;
+      let voltas = 0;
+      while (jaTem() < alvo && voltas++ < 20) {
+        const candidatos = indices
+          .filter(i => podeFolgar(f, i))
+          .sort((a, b) => {
+            const diaA = dias[a], diaB = dias[b];
+            /* sábado em shopping: o pior lugar para uma folga */
+            const sabA = ehShopping && diaA.semana === 6 ? 1 : 0;
+            const sabB = ehShopping && diaB.semana === 6 ? 1 : 0;
+            if (sabA !== sabB) return sabA - sabB;
+            /* nem dois dias seguidos de folga na mesma semana, para não
+               virar um fim de semana prolongado enquanto a loja aperta */
+            const coladoA = grade[f.id][a - 1] === FOLGA || grade[f.id][a + 1] === FOLGA;
+            const coladoB = grade[f.id][b - 1] === FOLGA || grade[f.id][b + 1] === FOLGA;
+            if (coladoA !== coladoB) return coladoA ? 1 : -1;
+            /* por fim, o dia que tem mais gente trabalhando */
+            return porDia(b).length - porDia(a).length;
+          });
+        if (!candidatos.length) break;
+        folgar(f, candidatos[0]);
+      }
+    });
+  });
+
+  return {
+    marcas: equipe.map(f => ({ funcionarioId: f.id, marcas: grade[f.id].join('') })),
+    turnos: turnoDe
+  };
+}
+
+/* ====================================================================
+   A conferência: o que a escala gerada cumpre e o que não cumpre.
+   O gerador não promete o impossível — com três pessoas numa loja que
+   abre sete dias, alguma regra vai cair, e o RH precisa saber qual.
+   ==================================================================== */
+function conferirEscala(comp, equipe, cfg, marcas) {
+  const dias = diasDoMes(comp);
+  const semanas = semanasDoMes(comp);
+  const abertos = new Set(cfg.dias);
+  const porId = {};
+  marcas.forEach(m => porId[m.funcionarioId] = m.marcas);
+  const problemas = [];
+
+  equipe.forEach(f => {
+    const g = porId[f.id] || '';
+    /* domingos */
+    if (abertos.has(0)) {
+      const domingosFolgados = dias.filter((d, i) => d.semana === 0 && g[i] === FOLGA).length;
+      const exigido = f.sexo === 'F' ? 2 : 1;
+      if (domingosFolgados < exigido) {
+        problemas.push({ tipo: 'domingo', quem: f.nome,
+          texto: f.nome + ': ' + domingosFolgados + ' domingo(s) de folga, precisa de ' +
+                 exigido + (f.sexo === 'F' ? ' (mulher)' : '') });
+      }
+    }
+    /* duas folgas por semana */
+    semanas.forEach((semana, n) => {
+      const indices = semana.map(d => d.dia - 1);
+      const abertosNaSemana = semana.filter(d => abertos.has(d.semana)).length;
+      const alvo = folgasDaSemana(abertosNaSemana, semana.length);
+      const tem = indices.filter(i => g[i] === FOLGA).length;
+      if (tem < alvo) {
+        problemas.push({ tipo: 'folgas', quem: f.nome,
+          texto: f.nome + ': semana ' + (n + 1) + ' com ' + tem +
+                 ' folga(s) em vez de ' + alvo });
+      }
+    });
+  });
+
+  /* cobertura: todo dia aberto precisa de abertura e de fechamento */
+  dias.forEach((d, i) => {
+    if (!abertos.has(d.semana)) return;
+    const presentes = equipe.filter(f => {
+      const c = (porId[f.id] || '')[i];
+      return c === ABERTURA || c === FECHAMENTO;
+    });
+    [['A', 'abertura'], ['F', 'fechamento']].forEach(([letra, nome]) => {
+      if (!presentes.some(f => (porId[f.id] || '')[i] === letra)) {
+        problemas.push({ tipo: 'cobertura', dia: d.dia,
+          texto: 'Dia ' + d.dia + ': ninguém na ' + nome });
+      }
+    });
+  });
+
+  /* sábado em shopping é aviso, não erro: às vezes não há como evitar */
+  const avisos = [];
+  if (cfg.tipoLoja === 'SHOPPING') {
+    dias.forEach((d, i) => {
+      if (d.semana !== 6 || !abertos.has(6)) return;
+      const folgando = equipe.filter(f => (porId[f.id] || '')[i] === FOLGA);
+      if (folgando.length) {
+        avisos.push('Sábado dia ' + d.dia + ': ' + folgando.length +
+          ' folga(s) — ' + folgando.map(f => f.nome.split(' ')[0]).join(', '));
+      }
+    });
+  }
+  return { problemas, avisos };
+}
+
+/* ---------- a aba na tela ---------- */
+const DIAS_SEMANA = [
+  {v:0, curto:'Dom', nome:'Domingo'}, {v:1, curto:'Seg', nome:'Segunda'},
+  {v:2, curto:'Ter', nome:'Terça'},   {v:3, curto:'Qua', nome:'Quarta'},
+  {v:4, curto:'Qui', nome:'Quinta'},  {v:5, curto:'Sex', nome:'Sexta'},
+  {v:6, curto:'Sáb', nome:'Sábado'}
+];
+/* 8h24 por dia, como o RH definiu. Fica aqui num lugar só porque é o que
+   decide o horário de cada turno a partir do horário da loja. */
+const MIN_JORNADA = 8*60 + 24;
+
+function configDaFilial(nome){
+  const c = (S.escalaConfig||[]).find(x=>chaveFilial(x.filial)===chaveFilial(nome));
+  const grupo = (S.grupos||[]).find(g=>
+    (S.filiais.find(f=>chaveFilial(f.nome)===chaveFilial(nome))||{}).grupo === g.nome);
+  return {
+    filial: nome,
+    dias: c && c.dias ? c.dias.split(',').map(Number) : [1,2,3,4,5,6],
+    abre: (c && c.abre) || '09:00',
+    fecha: (c && c.fecha) || '18:00',
+    porTurno: (c && c.porTurno) || '',
+    tipoLoja: (grupo && grupo.tipoLoja) || 'RUA',
+    configurada: !!c
+  };
+}
+
+/* Com a loja aberta mais tempo do que uma jornada, quem abre entra na
+   abertura e sai 8h24 depois; quem fecha sai no fechamento e entra 8h24
+   antes. Quando a loja abre menos que uma jornada, os dois turnos viram
+   o mesmo horário — e é o que a tela mostra. */
+function horariosDosTurnos(cfg){
+  const emMin = t => { const m = /^(\d{1,2}):(\d{2})$/.exec(t||''); 
+    return m ? Number(m[1])*60 + Number(m[2]) : null; };
+  const hhmm = n => String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0');
+  const a = emMin(cfg.abre), f = emMin(cfg.fecha);
+  if(a === null || f === null || f <= a) return null;
+  const aberta = f - a;
+  if(aberta <= MIN_JORNADA){
+    return {abertura:[hhmm(a), hhmm(f)], fechamento:[hhmm(a), hhmm(f)],
+            unico:true, aberta};
+  }
+  return {abertura:[hhmm(a), hhmm(a + MIN_JORNADA)],
+          fechamento:[hhmm(f - MIN_JORNADA), hhmm(f)], unico:false, aberta};
+}
+
+function equipeDaFilial(nome){
+  return S.funcionarios
+    .filter(f=> f.status==='EMPREGADO' || f.status==='AVISO')
+    .filter(f=> chaveFilial(f.filial) === chaveFilial(nome))
+    .sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'))
+    .map(f=>({id:f.id, nome:f.nome, sexo:f.sexo||''}));
+}
+
+function escalaDaFilial(nome){
+  const guardada = (S.escala.linhas||[]).filter(e=>
+    chaveFilial(e.filial)===chaveFilial(nome));
+  const porId = {};
+  guardada.forEach(e=> porId[e.funcionarioId] = e.marcas);
+  return porId;
+}
+
+function telaEscala(){
+  if(!podeAprovar()){
+    return vazio('Escala', 'Somente GERENTE RH e MASTER veem esta aba.');
+  }
+  const filiais = S.filiais.filter(f=>f.ativo!=='NAO');
+  if(!S.escala.filial && filiais.length) S.escala.filial = filiais[0].nome;
+  const cfg = configDaFilial(S.escala.filial);
+  const horas = horariosDosTurnos(cfg);
+  const equipe = equipeDaFilial(S.escala.filial);
+
+  let html = `
+  <div class="barra">
+    <select class="campo" id="escFilial">
+      ${filiais.map(f=>`<option value="${esc(f.nome)}" ${
+        chaveFilial(S.escala.filial)===chaveFilial(f.nome)?'selected':''}
+        >${esc(f.nome)}</option>`).join('')}
+    </select>
+    <span class="esc-tipo ${cfg.tipoLoja==='SHOPPING'?'shop':''}">${
+      cfg.tipoLoja==='SHOPPING'?'Shopping':'Loja de rua'}</span>
+    <button class="btn sec" id="escConfig">Dias e horários</button>
+    <button class="btn" id="escGerar">Gerar escala do mês</button>
+    ${Object.keys(escalaDaFilial(S.escala.filial)).length
+      ? '<button class="btn sec" id="escExcel">Excel</button>' : ''}
+  </div>`;
+
+  if(!cfg.configurada){
+    html += `<div class="aviso" style="display:block">
+      Esta filial ainda não tem dias e horários definidos. Está valendo o
+      padrão (segunda a sábado, das ${esc(cfg.abre)} às ${esc(cfg.fecha)}).
+      Use <b>Dias e horários</b> para acertar antes de gerar.</div>`;
+  }
+
+  if(!equipe.length){
+    return html + vazio('Ninguém nesta filial',
+      'A escala é montada com quem está empregado ou em aviso prévio.');
+  }
+
+  const semSexo = equipe.filter(f=>!f.sexo);
+  if(semSexo.length){
+    html += `<div class="aviso" style="display:block">
+      <b>${semSexo.length}</b> ${semSexo.length===1?'pessoa está':'pessoas estão'}
+      sem o campo Sexo preenchido no cadastro e ${semSexo.length===1?'entra':'entram'}
+      na regra de 1 domingo: ${esc(semSexo.slice(0,8).map(f=>f.nome).join(', '))}${
+        semSexo.length>8?' e outros':''}.</div>`;
+  }
+
+  /* horários dos dois turnos, que é o que o gerente cola na parede */
+  if(horas){
+    html += `<div class="aviso info" style="display:flex;gap:18px;flex-wrap:wrap">
+      <span>Loja das <b>${esc(cfg.abre)}</b> às <b>${esc(cfg.fecha)}</b></span>
+      <span>Abre em: ${DIAS_SEMANA.filter(d=>cfg.dias.includes(d.v))
+        .map(d=>d.curto).join(', ')}</span>
+      ${horas.unico
+        ? `<span>Turno único: <b>${horas.abertura[0]}–${horas.abertura[1]}</b>
+            (a loja abre menos que uma jornada)</span>`
+        : `<span><b class="t-abre">Abertura</b> ${horas.abertura[0]}–${horas.abertura[1]}</span>
+           <span><b class="t-fecha">Fechamento</b> ${horas.fechamento[0]}–${horas.fechamento[1]}</span>`}
+      <span>8h24 por dia</span>
+    </div>`;
+  } else {
+    html += `<div class="aviso" style="display:block">O horário da loja está
+      incompleto ou invertido. Acerte em <b>Dias e horários</b>.</div>`;
+  }
+
+  const marcas = escalaDaFilial(S.escala.filial);
+  if(!Object.keys(marcas).length){
+    return html + vazio('Escala ainda não gerada',
+      'Confira os dias e horários da loja e clique em Gerar escala do mês.');
+  }
+
+  /* conferência: o que a escala cumpre e o que não cumpre */
+  const lista = equipe.map(f=>({funcionarioId:f.id, marcas: marcas[f.id]||''}));
+  const conf = conferirEscala(S.competencia, equipe, cfg, lista);
+  if(conf.problemas.length){
+    html += `<div class="aviso erro" style="display:block">
+      <b>${conf.problemas.length} ${conf.problemas.length===1?'regra não atendida'
+        :'regras não atendidas'}</b> — quase sempre é equipe pequena para os dias
+      que a loja abre.
+      <ul class="lista-conf">${conf.problemas.slice(0,10)
+        .map(p=>`<li>${esc(p.texto)}</li>`).join('')}</ul>
+      ${conf.problemas.length>10?`<small>e mais ${conf.problemas.length-10}…</small>`:''}
+    </div>`;
+  } else {
+    html += `<div class="aviso ok" style="display:block">
+      Todas as regras atendidas: 2 folgas por semana para cada um,
+      os domingos de cada sexo e gente na abertura e no fechamento todo dia.</div>`;
+  }
+  if(conf.avisos.length){
+    html += `<div class="aviso" style="display:block">
+      <b>Folgas no sábado</b> — em shopping o sábado é o dia de mais
+      movimento, mas aqui não deu para evitar:
+      <ul class="lista-conf">${conf.avisos.slice(0,6)
+        .map(a=>`<li>${esc(a)}</li>`).join('')}</ul></div>`;
+  }
+
+  /* a grade */
+  const dias = diasDoMes(S.competencia);
+  html += `<div class="filial" style="padding:0;overflow:auto">
+    <table class="tab-escala"><thead>
+      <tr><th class="col-fixa">Funcionário</th>
+        ${dias.map(d=>`<th class="${d.semana===0?'dom':d.semana===6?'sab':''}"
+          ><span>${DIAS_SEMANA[d.semana].curto}</span>${d.dia}</th>`).join('')}
+        <th class="col-conta">Folgas</th><th class="col-conta">Horas</th></tr>
+    </thead><tbody>
+    ${equipe.map(f=>{
+      const g = marcas[f.id] || '';
+      const folgas = [...g].filter(c=>c===FOLGA).length;
+      const trabalhados = [...g].filter(c=>c===ABERTURA||c===FECHAMENTO).length;
+      return `<tr>
+        <td class="col-fixa esc-nome">${esc(f.nome)}<small>${
+          f.sexo==='F'?'F':f.sexo==='M'?'M':'—'}</small></td>
+        ${dias.map((d,i)=>{
+          const c = g[i] || FECHADA;
+          const titulo = c===ABERTURA ? 'Abertura' : c===FECHAMENTO ? 'Fechamento'
+                       : c===FOLGA ? 'Folga' : 'Loja fechada';
+          return `<td class="cel-esc ${
+            c===ABERTURA?'abre':c===FECHAMENTO?'fecha':c===FOLGA?'folga':'off'}"
+            data-esc="${esc(f.id)}" data-dia="${i}"
+            title="${titulo} — clique para trocar">${
+              c===FECHADA?'':c}</td>`;
+        }).join('')}
+        <td class="col-conta mono">${folgas}</td>
+        <td class="col-conta mono">${minParaHora(trabalhados*MIN_JORNADA)}</td>
+      </tr>`;
+    }).join('')}
+    </tbody></table></div>
+    <div class="esc-legenda">
+      <span><i class="abre"></i>A — abertura</span>
+      <span><i class="fecha"></i>F — fechamento</span>
+      <span><i class="folga"></i>folga</span>
+      <span><i class="off"></i>loja fechada</span>
+      <span style="margin-left:auto">Clique numa célula para trocar entre
+        abertura, fechamento e folga.</span>
+    </div>`;
+  return html;
+}
+
+function abrirConfigEscala(){
+  const cfg = configDaFilial(S.escala.filial);
+  const el = modal(`
+    <div class="modal-topo">
+      <div><small>Escala</small><h2>${esc(S.escala.filial)}</h2></div>
+      <button class="fechar" aria-label="Fechar">✕</button>
+    </div>
+    <div class="modal-corpo">
+      <div class="campo-grupo">
+        <label class="campo-lbl">Dias em que a loja abre</label>
+        <div class="esc-dias">
+          ${DIAS_SEMANA.map(d=>`<label class="esc-dia">
+            <input type="checkbox" value="${d.v}" ${cfg.dias.includes(d.v)?'checked':''}>
+            <span>${d.nome}</span></label>`).join('')}
+        </div>
+      </div>
+      <div class="linha-campos">
+        <div><label class="campo-lbl" for="cfgAbre">Abre às</label>
+          <input class="entrada mono" type="time" id="cfgAbre" value="${esc(cfg.abre)}"></div>
+        <div><label class="campo-lbl" for="cfgFecha">Fecha às</label>
+          <input class="entrada mono" type="time" id="cfgFecha" value="${esc(cfg.fecha)}"></div>
+      </div>
+      <div class="aviso info" style="display:block" id="cfgResumo"></div>
+    </div>
+    <div class="modal-pe">
+      <button class="btn sec" id="cfgCancelar">Cancelar</button>
+      <button class="btn" id="cfgSalvar">Salvar</button>
+    </div>`, false, true);
+
+  const resumo = ()=>{
+    const h = horariosDosTurnos({
+      abre: el.querySelector('#cfgAbre').value,
+      fecha: el.querySelector('#cfgFecha').value});
+    const cx = el.querySelector('#cfgResumo');
+    if(!h){ cx.innerHTML = 'Horário incompleto ou invertido.'; return; }
+    cx.innerHTML = h.unico
+      ? `A loja fica aberta ${minParaHora(h.aberta)}, menos que a jornada de 8h24:
+         todos no mesmo horário, <b>${h.abertura[0]}–${h.abertura[1]}</b>.`
+      : `Aberta ${minParaHora(h.aberta)} por dia, contra 8h24 de jornada — por isso
+         dois turnos: <b>abertura ${h.abertura[0]}–${h.abertura[1]}</b> e
+         <b>fechamento ${h.fechamento[0]}–${h.fechamento[1]}</b>.`;
+  };
+  resumo();
+  el.querySelector('#cfgAbre').oninput = resumo;
+  el.querySelector('#cfgFecha').oninput = resumo;
+  el.querySelector('#cfgCancelar').onclick = ()=> el.remove();
+  el.querySelector('#cfgSalvar').onclick = async ()=>{
+    const dias = [...el.querySelectorAll('.esc-dias input:checked')].map(i=>i.value);
+    if(!dias.length) return toast('Marque pelo menos um dia de abertura.', true);
+    const abre = el.querySelector('#cfgAbre').value;
+    const fecha = el.querySelector('#cfgFecha').value;
+    if(!abre || !fecha) return toast('Informe o horário de abertura e de fechamento.', true);
+    if(fecha <= abre) return toast('O fechamento é antes da abertura.', true);
+    carregando(true);
+    try{
+      await api('salvarEscalaConfig', {config:{filial:S.escala.filial,
+        dias:dias.join(','), abre, fecha}});
+      S.escalaConfig = (S.escalaConfig||[])
+        .filter(x=>chaveFilial(x.filial)!==chaveFilial(S.escala.filial))
+        .concat([{filial:S.escala.filial, dias:dias.join(','), abre, fecha}]);
+      el.remove(); desenhar();
+      toast('Dias e horários salvos.');
+    }catch(e){ toast(e.message, true); } finally{ carregando(false); }
+  };
+}
+
+async function gerarEscalaDaFilial(){
+  const cfg = configDaFilial(S.escala.filial);
+  const equipe = equipeDaFilial(S.escala.filial);
+  if(!equipe.length) return toast('Não há funcionários nesta filial.', true);
+  if(!horariosDosTurnos(cfg))
+    return toast('Acerte o horário da loja antes de gerar.', true);
+  const jaTem = Object.keys(escalaDaFilial(S.escala.filial)).length;
+  if(jaTem && !confirm('Já existe escala para '+compBonita(S.competencia)+
+      ' nesta filial.\n\nGerar de novo apaga os ajustes feitos à mão. Continuar?')) return;
+
+  carregando(true);
+  try{
+    const r = gerarEscala(S.competencia, equipe, cfg);
+    await api('salvarEscala', {competencia:S.competencia, filial:S.escala.filial,
+      linhas:r.marcas});
+    S.escala.linhas = (S.escala.linhas||[])
+      .filter(e=>chaveFilial(e.filial)!==chaveFilial(S.escala.filial))
+      .concat(r.marcas.map(m=>Object.assign({competencia:S.competencia,
+        filial:S.escala.filial}, m)));
+    desenhar();
+    const conf = conferirEscala(S.competencia, equipe, cfg, r.marcas);
+    toast(conf.problemas.length
+      ? 'Escala gerada, mas '+conf.problemas.length+' regra(s) não fecharam — veja a lista.'
+      : 'Escala gerada com todas as regras atendidas.', !!conf.problemas.length);
+  }catch(e){ toast(e.message, true); } finally{ carregando(false); }
+}
+
+const _escTimer = {};
+function ligarEscala(){
+  const sel = document.getElementById('escFilial');
+  if(sel) sel.onchange = ()=>{ S.escala.filial = sel.value; carregarEscala(true); };
+  const cf = document.getElementById('escConfig');
+  if(cf) cf.onclick = abrirConfigEscala;
+  const g = document.getElementById('escGerar');
+  if(g) g.onclick = gerarEscalaDaFilial;
+  const x = document.getElementById('escExcel');
+  if(x) x.onclick = exportarEscalaExcel;
+
+  /* clicar numa célula roda entre abertura, fechamento e folga. A escala
+     gerada é um ponto de partida: quem conhece a loja sempre ajusta. */
+  document.querySelectorAll('[data-esc]').forEach(td=> td.onclick = ()=>{
+    const id = td.dataset.esc, i = Number(td.dataset.dia);
+    const linha = (S.escala.linhas||[]).find(e=>
+      e.funcionarioId===id && chaveFilial(e.filial)===chaveFilial(S.escala.filial));
+    if(!linha) return;
+    const atual = linha.marcas[i];
+    if(atual === FECHADA) return toast('A loja não abre neste dia.', true);
+    const proxima = {[ABERTURA]:FECHAMENTO, [FECHAMENTO]:FOLGA, [FOLGA]:ABERTURA}[atual];
+    linha.marcas = linha.marcas.substring(0,i) + proxima + linha.marcas.substring(i+1);
+    desenhar();
+    /* junta as trocas antes de ir ao servidor: o RH ajusta vários seguidos */
+    clearTimeout(_escTimer.t);
+    _escTimer.t = setTimeout(async ()=>{
+      try{
+        await api('salvarEscala', {competencia:S.competencia, filial:S.escala.filial,
+          linhas:(S.escala.linhas||[])
+            .filter(e=>chaveFilial(e.filial)===chaveFilial(S.escala.filial))
+            .map(e=>({funcionarioId:e.funcionarioId, marcas:e.marcas}))},
+          {silencioso:true});
+      }catch(e){ toast(e.message, true); }
+    }, 900);
+  });
+}
+
+async function carregarEscala(forcar){
+  const chave = S.competencia + '|' + S.escala.filial;
+  if(!forcar && S.escala.chave === chave) return;
+  try{
+    const linhas = await api('listarEscala', {competencia:S.competencia}, {silencioso:true});
+    S.escala.linhas = linhas || [];
+    S.escala.chave = chave;
+    desenhar();
+  }catch(e){ toast(e.message, true); }
+}
+
+async function exportarEscalaExcel(){
+  await usar('xlsx');
+  const cfg = configDaFilial(S.escala.filial);
+  const horas = horariosDosTurnos(cfg);
+  const equipe = equipeDaFilial(S.escala.filial);
+  const marcas = escalaDaFilial(S.escala.filial);
+  const dias = diasDoMes(S.competencia);
+  const titulo = 'ESCALA · ' + S.escala.filial + ' · ' + compBonita(S.competencia);
+  const legenda = horas && !horas.unico
+    ? 'A = abertura ' + horas.abertura.join('–') + '   ·   F = fechamento ' +
+      horas.fechamento.join('–') + '   ·   - = folga'
+    : 'A/F = turno ' + (horas ? horas.abertura.join('–') : '') + '   ·   - = folga';
+  const cab = ['FUNCIONÁRIO','SEXO']
+    .concat(dias.map(d=> DIAS_SEMANA[d.semana].curto + ' ' + d.dia))
+    .concat(['FOLGAS','HORAS']);
+  const linhas = equipe.map(f=>{
+    const g = marcas[f.id] || '';
+    const trabalhados = [...g].filter(c=>c===ABERTURA||c===FECHAMENTO).length;
+    return [f.nome, f.sexo||'—']
+      .concat(dias.map((d,i)=> g[i]===FECHADA ? '' : (g[i]||'')))
+      .concat([[...g].filter(c=>c===FOLGA).length,
+               Math.round(trabalhados*MIN_JORNADA/60*100)/100]);
+  });
+  const ws = XLSX.utils.aoa_to_sheet([[titulo],[legenda],[],cab].concat(linhas));
+  ws['!merges'] = [{s:{r:0,c:0},e:{r:0,c:cab.length-1}},
+                   {s:{r:1,c:0},e:{r:1,c:cab.length-1}}];
+  ws['!cols'] = colunasQueCabem(ws, [{wch:34},{wch:6}]
+    .concat(dias.map(()=>({wch:5}))).concat([{wch:8},{wch:8}]));
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'ESCALA');
+  planilhaNaTela(wb, 'ESCALA ' + S.escala.filial + ' ' +
+    compArquivo(S.competencia) + '.xlsx');
+}
+
 function telaQuebras(){
   if(S.qb.competencia !== S.competencia){
     carregarQuebras();
@@ -7395,11 +8082,25 @@ function telaFolha(){
                    : d.semVale ? 'Marcado como não recebe vale mensal no cadastro.'
                    : d.valeHerdado ? 'Repetido do mês anterior — digite por cima para alterar' : ''}"
                  ${d.semVale?'disabled':''}></td>
-      ${COLS_CONT.map(c=>`<td class="${c.puxa?'col-auto':''}">
-        <input class="entrada cel-cont ${c.tipo}" data-f="${f.id}" data-campo="${c.campo}"
-               value="${esc(l[c.campo]||'')}"
+      ${COLS_CONT.map(c=>{
+        /* Coluna derivada com valor na origem: vale a origem, sempre. A
+           célula fica travada porque digitar aqui seria apagado no próximo
+           desenho, e campo que não guarda o que se digita é pior que campo
+           travado. */
+        const daFonte = c.derivada ? (comissaoDe(f)||{})[c.campo] : null;
+        const travada = !!daFonte;
+        return `<td class="${c.puxa?'col-auto':''}">
+        <input class="entrada cel-cont ${c.tipo}${travada?' derivado':''}"
+               data-f="${f.id}" data-campo="${c.campo}"
+               value="${esc(travada ? daFonte : (l[c.campo]||''))}"
+               ${travada?'readonly':''}
                placeholder="${c.puxa && ap && ap[c.campo] ? esc(ap[c.campo]) : ''}"
-               title="${c.puxa && ap ? 'Da apuração: '+esc(ap[c.campo]||'—') : ''}"></td>`).join('')}
+               title="${travada
+                 ? 'Somado de '+esc(c.de)+'. Para mudar, acerte lá — aqui só acompanha.'
+                 : c.derivada
+                   ? 'Nada lançado em '+esc(c.de)+' neste mês; pode digitar.'
+                   : (c.puxa && ap ? 'Da apuração: '+esc(ap[c.campo]||'—') : '')}"></td>`;
+      }).join('')}
       <td><input class="entrada cel-obs" data-f="${f.id}" data-campo="observacoes"
                  value="${esc(l.observacoes || d.observacoes || '')}" placeholder="Anotação"></td>
     </tr>`;
@@ -8556,11 +9257,19 @@ const COLS_CONT = [
   {campo:'atrasos',    titulo:'ATRASOS',           tipo:'hora',    puxa:true},
   /* a antiga coluna COMISSÕES virou PREMIAÇÃO: é o mesmo valor, que vem
      das metas batidas na aba Premiação */
-  {campo:'comissoes',  titulo:'PREMIAÇÃO',         tipo:'dinheiro',puxa:true},
+  /* 'derivada' significa que o valor é conta feita em outra aba, não algo
+     que se digita aqui: a premiação é a soma dos dias batidos e a quebra é
+     a soma das quebras lançadas. Antes a folha só copiava esses números
+     quando a célula estava vazia, então quem marcasse mais um dia batido
+     depois ficava com o total velho na folha — 200 na folha contra 450 na
+     Premiação — e nada na tela dizia que estava desatualizado. */
+  {campo:'comissoes',  titulo:'PREMIAÇÃO',         tipo:'dinheiro',puxa:true,
+   derivada:true, de:'a aba Premiação, pelos dias batidos'},
   {campo:'vrAnterior', titulo:'VR MÊS ANTERIOR',   tipo:'dinheiro'},
   {campo:'vrAtual',    titulo:'VR MÊS ATUAL',      tipo:'dinheiro'},
   {campo:'vt',         titulo:'VT MÊS ATUAL',      tipo:'dinheiro'},
-  {campo:'quebra',     titulo:'QUEBRA DE PRODUTOS',tipo:'dinheiro',puxa:true}
+  {campo:'quebra',     titulo:'QUEBRA DE PRODUTOS',tipo:'dinheiro',puxa:true,
+   derivada:true, de:'a aba Quebras, pelos produtos lançados'}
 ];
 
 /* O total de cada coluna de lançamento. Datas não somam: o que interessa
@@ -8622,11 +9331,32 @@ function somaHoras(lista){
    escreveu por cima manda sempre, e apagar um valor de propósito
    continua valendo (roda uma vez por competência, não a cada desenho).
    ------------------------------------------------------------------ */
+/* Põe no lançamento guardado o que as outras abas somam, para o que se
+   grava, se exporta e se soma no relatório ser o mesmo número que a tela
+   mostra. Sem isto a folha exibia 450 e mandava 200 para a planilha. */
+function sincronizarDerivados(){
+  if(S.cont.competencia !== S.competencia) return 0;
+  let n = 0;
+  linhasContabilidade().forEach(f=>{
+    const fonte = comissaoDe(f);
+    if(!fonte) return;
+    const l = S.cont.linhas[f.id] || (S.cont.linhas[f.id] = {funcionarioId:f.id});
+    COLS_CONT.filter(c=>c.derivada).forEach(c=>{
+      if(fonte[c.campo] != null && l[c.campo] !== fonte[c.campo]){
+        l[c.campo] = fonte[c.campo]; n++;
+      }
+    });
+  });
+  return n;
+}
+
 function preencherAutomatico(){
   if(S.cont.competencia !== S.competencia) return;
   if(S.cont.autoFeito === S.competencia) return;
   S.cont.autoFeito = S.competencia;
-  const AUTO = ['he50','he100','adNoturno','faltas','atrasos','comissoes','quebra'];
+  /* premiação e quebra saíram daqui: são derivadas e acompanham a origem
+     em sincronizarDerivados, que roda sempre e não só na célula vazia */
+  const AUTO = ['he50','he100','adNoturno','faltas','atrasos'];
   let n = 0;
   linhasContabilidade().forEach(f=>{
     const ap = apuracaoDe(f);
@@ -8725,11 +9455,25 @@ function telaContabilidade(){
     html += `<tr>
       <td class="col-fixa"><b>${esc(f.nome)}</b></td>
       <td style="color:var(--apagado)">${esc(f.filial)}</td>
-      ${COLS_CONT.map(c=>`<td class="${c.puxa?'col-auto':''}">
-        <input class="entrada cel-cont ${c.tipo}" data-f="${f.id}" data-campo="${c.campo}"
-               value="${esc(l[c.campo]||'')}"
+      ${COLS_CONT.map(c=>{
+        /* Coluna derivada com valor na origem: vale a origem, sempre. A
+           célula fica travada porque digitar aqui seria apagado no próximo
+           desenho, e campo que não guarda o que se digita é pior que campo
+           travado. */
+        const daFonte = c.derivada ? (comissaoDe(f)||{})[c.campo] : null;
+        const travada = !!daFonte;
+        return `<td class="${c.puxa?'col-auto':''}">
+        <input class="entrada cel-cont ${c.tipo}${travada?' derivado':''}"
+               data-f="${f.id}" data-campo="${c.campo}"
+               value="${esc(travada ? daFonte : (l[c.campo]||''))}"
+               ${travada?'readonly':''}
                placeholder="${c.puxa && ap && ap[c.campo] ? esc(ap[c.campo]) : ''}"
-               title="${c.puxa && ap ? 'Da apuração: '+esc(ap[c.campo]||'—') : ''}"></td>`).join('')}
+               title="${travada
+                 ? 'Somado de '+esc(c.de)+'. Para mudar, acerte lá — aqui só acompanha.'
+                 : c.derivada
+                   ? 'Nada lançado em '+esc(c.de)+' neste mês; pode digitar.'
+                   : (c.puxa && ap ? 'Da apuração: '+esc(ap[c.campo]||'—') : '')}"></td>`;
+      }).join('')}
       <td><input class="entrada cel-cont" data-f="${f.id}" data-campo="observacoes"
                  value="${esc(l.observacoes||'')}" placeholder="Anotação"></td>
     </tr>`;
@@ -8762,6 +9506,7 @@ async function carregarContabilidade(){
     S.cont.competencia = S.competencia;
     S.cont.autoFeito = null;
     preencherAutomatico();
+    sincronizarDerivados();
     desenhar();
   }catch(e){ toast(e.message, true); }
   finally{ carregando(false); delete emVoo['carregarContabilidade']; }
@@ -8897,6 +9642,7 @@ async function puxarHorasExtras(){
 }
 
 async function salvarContabilidade(silencioso){
+  sincronizarDerivados();
   const lista = linhasContabilidade();
   const itens = lista.map(f=>{
     const l = S.cont.linhas[f.id] || {};
@@ -10855,6 +11601,7 @@ function recalcular(){ reapurar(); desenhar(); }
 function aproveitarNaFolha(){
   S.cont.autoFeito = null;
   preencherAutomatico();
+  sincronizarDerivados();
 }
 
 /* Mexeu no cartão depois de salvar, o que está na nuvem ficou velho. */
