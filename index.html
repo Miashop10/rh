@@ -22,7 +22,7 @@
 </style>
 <script>
   /* Mantenha igual à constante VERSAO do Codigo.gs a cada publicação. */
-  const VERSAO_APP = '2026.12.02d';
+  const VERSAO_APP = '2026.12.02e';
 
   const API = 'https://script.google.com/macros/s/AKfycby4rQxdK27S7N_Iz7v-XdFLCsq25lrHAkNI_W1hXPTp_f0XK5gBL-Nj9EYJqNmVAEQ4/exec';
 
@@ -398,6 +398,9 @@ select.campo,input.campo{
 .escala-app .ea-eg.semsexo{color:var(--ea-red);font-weight:600}
 .escala-app .ea-pref{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--ea-mut)}
 .escala-app .ea-pref select{font-size:13px;padding:4px 6px}
+.escala-app .ea-tipo{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--ea-mut)}
+.escala-app .ea-tipo select{font-size:13px;padding:5px 7px}
+.escala-app .ea-tipo em{font-style:normal;font-size:11.5px;opacity:.85}
 /* o número é o lugar do funcionário na escala da loja */
 .escala-app .ea-num{display:inline-block;min-width:20px;padding:1px 4px;margin-right:6px;
   border:1px solid var(--ea-line);border-radius:4px;background:var(--ea-soft);
@@ -7653,6 +7656,9 @@ var EscalaApp=(function(){
       var v=porNome[String(l.nome||'').toUpperCase()];
       if(!v)return l;
       if(v.sabadoCheio!==undefined)l.sabadoCheio=v.sabadoCheio;
+      if(v.tipoManual==='rua'||v.tipoManual==='shopping'){
+        l.tipoManual=v.tipoManual;l.tipo=v.tipoManual;
+      }
       /* a preferência de turno é por pessoa e segue a pessoa pelo nome,
          mesmo que ela mude de posição na escala */
       var porPessoa={};
@@ -7692,8 +7698,14 @@ var EscalaApp=(function(){
     h+=D.lojas.map(function(L,i){
       var nm=L.funcionarios.filter(function(e){return e.sexo==='M'}).length,nf=L.funcionarios.length-nm;
       return '<details class="ea-loja"'+(i===st.loja?' open':'')+' data-i="'+i+'"><summary><span class="ea-ln">'+esc(L.nome)+'</span><span class="ea-tag '+L.tipo+'">'+(L.tipo==='shopping'?'Shopping':'Rua')+'</span><span class="ea-cnt">'+L.funcionarios.length+' funcionários · '+nm+' H / '+nf+' M</span></summary>'+
-      '<div class="ea-lf"><span class="ea-note">Tipo <b>'+(L.tipo==='shopping'?'shopping':'rua')+'</b>, '+
-        'pelo grupo da filial em Configurações — é ele que decide o sábado de 4 horas e o domingo.'+
+      '<div class="ea-lf">'+
+      (soLeitura
+        ? '<span class="ea-note">Tipo <b>'+(L.tipo==='shopping'?'shopping':'rua')+'</b></span>'
+        : '<label class="ea-tipo"><span>Tipo de loja</span><select data-i="'+i+'" data-f="tipo">'+
+          '<option value="rua"'+(L.tipo!=='shopping'?' selected':'')+'>Loja de rua</option>'+
+          '<option value="shopping"'+(L.tipo==='shopping'?' selected':'')+'>Loja de shopping</option>'+
+          '</select><em>'+esc(L.tipoManual?'marcado pelo RH':(L.origemTipo||'padrão (rua)'))+'</em></label>')+
+      '<span class="ea-note">É o tipo que decide o horário, o sábado de 4 horas e o domingo.'+
         (L.tipo==='rua'?'<br>Sábado: <b>'+(L.sabadoCheio!==false
           ? 'muito movimento, ninguém folga'
           : 'pouco movimento, equipe menor')+'</b> — muda no botão do calendário.':'')+'</span>'+
@@ -7716,10 +7728,17 @@ var EscalaApp=(function(){
         if(b.dataset.ver!=null){st.loja=+el.dataset.i;st.foco=-1;st.aba='cal';render()}
       });
       el.addEventListener('change',function(e){
-        if(soLeitura||e.target.dataset.f!=='turno')return;
-        var i=+el.dataset.i,k=+e.target.dataset.e;
-        D.lojas[i].funcionarios[k].turno=e.target.value;
-        st.loja=i;cache={};changed();renderLojas();
+        if(soLeitura)return;
+        var i=+el.dataset.i;
+        if(e.target.dataset.f==='turno'){
+          D.lojas[i].funcionarios[+e.target.dataset.e].turno=e.target.value;
+          st.loja=i;cache={};changed();renderLojas();
+        }else if(e.target.dataset.f==='tipo'){
+          /* marcado à mão: vira a palavra final, acima do grupo e do nome */
+          D.lojas[i].tipoManual=e.target.value;
+          D.lojas[i].tipo=e.target.value;
+          st.loja=i;cache={};changed();renderLojas();
+        }
       });
     });
     if(q('#ea-sinc'))q('#ea-sinc').onclick=function(){ if(sincronizar){ sincronizar() } };
@@ -7879,6 +7898,26 @@ function filiaisForaDaEscala(){
     .map(f => ({nome: f.nome, motivo: foraDaEscala(f)}))
     .filter(x => x.motivo);
 }
+/* O tipo da loja decide o sábado de 4 horas e o domingo. Ele deveria vir do
+   grupo da filial em Configurações, mas esse campo costuma estar vazio — e aí
+   tudo virava loja de rua, inclusive shopping. Então: o grupo manda quando
+   está preenchido; senão o nome é lido; e o RH pode marcar à mão na própria
+   aba Escalas, que é a palavra final. */
+function pareceShopping(nome){
+  const n = String(nome||'').toUpperCase();
+  return /(^|[^A-ZÀ-Ú])(SHOPPING|SHOP|OUTLET|PALLADIUM|MUELLER|P[AÁ]TIO|MALL)([^A-ZÀ-Ú]|$)/.test(n);
+}
+function tipoDaFilial(nome){
+  const g = tipoLojaDaFilial(nome);
+  if(g === 'SHOPPING') return 'shopping';
+  if(g === 'RUA') return 'rua';
+  return pareceShopping(nome) ? 'shopping' : 'rua';
+}
+function origemDoTipo(nome){
+  const g = tipoLojaDaFilial(nome);
+  if(g === 'SHOPPING' || g === 'RUA') return 'grupo da filial';
+  return pareceShopping(nome) ? 'reconhecido pelo nome' : 'padrão (rua)';
+}
 function lojasDoSistema(){
   return (S.filiais||[])
     .filter(f => String(f.ativo||'SIM').toUpperCase() !== 'NAO' &&
@@ -7888,9 +7927,8 @@ function lojasDoSistema(){
     .map(f => ({
       id: 'F'+(f.id || f.nome),
       nome: f.nome,
-      /* o tipo sai do grupo da filial, o mesmo que já decide as 4 horas de
-         sábado na folha — não é mais um campo para manter à parte */
-      tipo: tipoLojaDaFilial(f.nome) === 'SHOPPING' ? 'shopping' : 'rua',
+      tipo: tipoDaFilial(f.nome),
+      origemTipo: origemDoTipo(f.nome),
       funcionarios: equipeDaFilial(f.nome)
     }));
 }
@@ -7944,6 +7982,22 @@ async function ligarEscalas(){
      primeira abertura depois desta versão. Entram sozinhas, porque uma
      filial que não está na escala é uma filial sem escala nenhuma. */
   if(dados && !escalaSoLeitura()){
+    /* O tipo da loja é dado derivado: ele sai do cadastro, não é escolha
+       guardada na escala — a não ser que o RH tenha marcado à mão. Reconferir
+       na abertura, e não só quando a lista de lojas muda, foi o que corrigiu
+       as lojas de shopping que estavam salvas como loja de rua. */
+    let mudouTipo = 0;
+    (dados.lojas||[]).forEach(l=>{
+      const certo = (l.tipoManual==='rua'||l.tipoManual==='shopping')
+        ? l.tipoManual : tipoDaFilial(l.nome);
+      if(l.tipo !== certo){ l.tipo = certo; mudouTipo++; }
+      l.origemTipo = origemDoTipo(l.nome);
+    });
+    if(mudouTipo) setTimeout(()=>toast(mudouTipo+(mudouTipo===1
+      ? ' loja estava com o tipo errado e foi corrigida'
+      : ' lojas estavam com o tipo errado e foram corrigidas')+
+      ' (rua ou shopping). Confira na aba Lojas e equipes.'), 900);
+
     const doSistema = lojasDoSistema();
     const tem = new Set((dados.lojas||[]).map(l=>String(l.nome||'').toUpperCase()));
     const faltando = doSistema.filter(l=>!tem.has(String(l.nome).toUpperCase()));
