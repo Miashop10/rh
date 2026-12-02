@@ -22,7 +22,7 @@
 </style>
 <script>
   /* Mantenha igual à constante VERSAO do Codigo.gs a cada publicação. */
-  const VERSAO_APP = '2026.12.02';
+  const VERSAO_APP = '2026.12.02b';
 
   const API = 'https://script.google.com/macros/s/AKfycby4rQxdK27S7N_Iz7v-XdFLCsq25lrHAkNI_W1hXPTp_f0XK5gBL-Nj9EYJqNmVAEQ4/exec';
 
@@ -389,6 +389,13 @@ select.campo,input.campo{
 .escala-app .ea-per{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;margin-bottom:6px}
 .escala-app .ea-per p,.escala-app .ea-note{color:var(--ea-mut);margin:0;font-size:13px}
 .escala-app .ea-note{margin-top:8px}
+/* acrescentado ao módulo: a aba de lojas virou consulta, não cadastro */
+.escala-app .ea-ro{display:flex;flex-direction:column;gap:2px}
+.escala-app .ea-ro b{font-size:15px}
+.escala-app .ea-src{flex:1;min-width:260px;margin:0;font-size:13px;color:var(--ea-mut);line-height:1.5}
+.escala-app .ea-en{flex:1;font-size:14px}
+.escala-app .ea-eg{font-size:12px;color:var(--ea-mut)}
+.escala-app .ea-eg.semsexo{color:var(--ea-red);font-weight:600}
 .escala-app .ea-rgs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr));gap:16px}
 .escala-app .ea-rg{border:1.5px solid var(--ea-line);border-radius:10px;padding:4px 16px 16px}
 .escala-app .ea-rg h4{margin:14px 0 6px;font-size:13px;color:var(--ea-mut)}
@@ -7184,11 +7191,11 @@ var EscalaApp=(function(){
       minPorDia:3,feriadoContaFolga:true,sobra:'antes'
     };
   }
-  function equipe(n){var a=[];for(var i=0;i<n;i++)a.push({nome:(i<n/2?'Homem ':'Mulher ')+String(i<n/2?i+1:i+1-Math.ceil(n/2)).padStart(2,'0'),sexo:i<n/2?'M':'F'});return a}
-  function lojasPadrao(){
-    var L=[['Loja 01 – Marechal Deodoro','rua'],['Loja 02 – Padre Anchieta','rua'],['Loja 03 – XV de Novembro','rua'],['Loja 04 – São José dos Pinhais','rua'],['Loja 05 – República Argentina (Água Verde)','rua'],['Loja 06 – Padre Anchieta 02','rua'],['Loja 07 – República Argentina (Portão)','rua'],['Loja 08 – Batel','rua'],['Loja 09 – Av. Iguaçu','rua'],['Loja 10 – Marechal Deodoro 02','rua'],['Loja 11 – Vicente Machado','rua'],['Loja 12 – Shopping Estação','shopping'],['Loja 13 – Shopping Jardim das Américas','shopping'],['Loja 14 – Palladium Ponta Grossa','shopping'],['Loja 15 – Palladium Umuarama','shopping'],['Loja 16 – Park Shopping Colombo','shopping'],['Loja 17 – Norte Shopping Londrina','shopping'],['Loja 18 – I Fashion Outlet Tijucas','shopping'],['Loja 19 – Itapoá','rua'],['Loja 20 – Bacacheri','rua'],['Loja 21 – República Argentina 02','rua']];
-    return L.map(function(x,i){return {id:'L'+(i+1),nome:x[0],tipo:x[1],funcionarios:equipe(6)}});
-  }
+  /* As lojas NÃO são cadastradas aqui. Elas são as filiais de Configurações,
+     e a equipe de cada uma é o cadastro de funcionários daquela filial. Antes
+     havia 21 lojas de exemplo com gente inventada ("Homem 01", "Mulher 01"):
+     dois cadastros para a mesma coisa, e o segundo sempre desatualizado. */
+  function lojasPadrao(){ return [] }
   function feriadosPadrao(){
     var F=[['2026-12-25','Natal',true,true],['2027-01-01','Confraternização Universal',true,true],['2027-03-26','Sexta-feira Santa',false,false],['2027-04-21','Tiradentes',false,false],['2027-05-01','Dia do Trabalho',false,false],['2027-05-27','Corpus Christi',false,false],['2027-09-07','Independência',false,false],['2027-10-12','Nossa Senhora Aparecida',false,false],['2027-11-02','Finados',false,false],['2027-11-15','Proclamação da República',false,false],['2027-11-20','Consciência Negra',false,false],['2027-12-25','Natal',true,true]];
     return F.map(function(f){return {data:f[0],nome:f[1],fechaRua:f[2],fechaShopping:false}});
@@ -7196,12 +7203,17 @@ var EscalaApp=(function(){
   function padrao(){return {versao:1,periodo:{inicio:'2026-12-14',fim:'2027-12-31'},regras:{shopping:regrasPadrao('shopping'),rua:regrasPadrao('rua')},lojas:lojasPadrao(),feriados:feriadosPadrao()}}
 
   var root,D,st={aba:'cal',loja:0,mes:null,foco:-1},cache={},onChange=null,timer=null;
+  /* soLeitura: gerente de filial. Ele consulta a escala da filial dele e
+     não grava nada — nem por acidente: sem onChange, o save() não sai do
+     navegador. Se saísse, voltaria uma escala com UMA loja e apagaria as
+     outras vinte na planilha. */
+  var soLeitura=false,trazerLojas=null;
 
   function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
   function q(s){return root.querySelector(s)}
   function qa(s){return Array.prototype.slice.call(root.querySelectorAll(s))}
   function load(){try{var s=localStorage.getItem(KEY);if(s)return JSON.parse(s)}catch(e){}return null}
-  function save(){try{localStorage.setItem(KEY,JSON.stringify(D))}catch(e){}if(onChange)try{onChange(JSON.parse(JSON.stringify(D)))}catch(e){}}
+  function save(){if(soLeitura)return;try{localStorage.setItem(KEY,JSON.stringify(D))}catch(e){}if(onChange)try{onChange(JSON.parse(JSON.stringify(D)))}catch(e){}}
   function changed(){cache={};clearTimeout(timer);timer=setTimeout(save,300)}
   function loja(){return D.lojas[st.loja]||D.lojas[0]}
   function result(i){
@@ -7224,7 +7236,8 @@ var EscalaApp=(function(){
     root.innerHTML=
     '<div class="ea-top"><div><h2 class="ea-h">Escala de trabalho 5x2</h2><p class="ea-sub" id="ea-sub"></p></div>'+
     '<div class="ea-tabs" role="tablist">'+
-    '<button data-aba="cal" role="tab">Calendário</button><button data-aba="lojas" role="tab">Lojas e equipes</button><button data-aba="regras" role="tab">Regras</button></div></div>'+
+    '<button data-aba="cal" role="tab">Calendário</button>'+
+    (soLeitura?'':'<button data-aba="lojas" role="tab">Lojas e equipes</button><button data-aba="regras" role="tab">Regras</button>')+'</div></div>'+
     '<div id="ea-body"></div>';
     qa('.ea-tabs button').forEach(function(b){b.onclick=function(){st.aba=b.dataset.aba;render()}});
   }
@@ -7233,6 +7246,7 @@ var EscalaApp=(function(){
     var tot=D.lojas.reduce(function(s,l){return s+l.funcionarios.length},0);
     var Bd=q('#ea-body');Bd.onchange=null;Bd.onclick=null;
     q('#ea-sub').textContent=D.lojas.length+' lojas · '+tot+' funcionários · '+E.br(D.periodo.inicio)+' a '+E.br(D.periodo.fim);
+    if(soLeitura)st.aba='cal';
     if(st.aba==='cal')renderCal();else if(st.aba==='lojas')renderLojas();else renderRegras();
   }
 
@@ -7251,7 +7265,7 @@ var EscalaApp=(function(){
     function hs(s){if(!s)return 'fechado';if(s.U)return E.fmt(s.U[0])+'–'+E.fmt(s.U[1]);return 'abre '+E.fmt(s.A[0])+'–'+E.fmt(s.A[1])+' · fecha '+E.fmt(s.F[0])+'–'+E.fmt(s.F[1])}
     var h='<div class="ea-bar">'+
       '<label class="ea-f"><span>Loja</span><select id="ea-loja">'+D.lojas.map(function(l,i){return '<option value="'+i+'"'+(i===st.loja?' selected':'')+'>'+esc(l.nome)+'</option>'}).join('')+'</select></label>'+
-      '<label class="ea-f ea-n"><span>Funcionários</span><input id="ea-qtd" type="number" min="1" max="30" value="'+emps.length+'"></label>'+
+      '<span class="ea-f ea-ro"><span>Funcionários</span><b>'+emps.length+'</b></span>'+
       '<div class="ea-nav"><button id="ea-prev" aria-label="Mês anterior"'+(st.mes<=0?' disabled':'')+'>‹</button><strong>'+MES[m]+' '+y+'</strong><button id="ea-next" aria-label="Próximo mês"'+(st.mes>=M.length-1?' disabled':'')+'>›</button></div>'+
       '<div class="ea-act"><button id="ea-print">Imprimir</button><button id="ea-csv">Baixar CSV</button></div></div>'+
       '<p class="ea-hrs"><b>'+(L.tipo==='shopping'?'Shopping':'Rua')+'</b> · Seg–sex: '+hs(S[0])+' · Sáb: '+hs(S[1])+' · Dom: '+hs(S[2])+'</p>';
@@ -7291,19 +7305,168 @@ var EscalaApp=(function(){
     h+=g+'<h3 class="ea-h3">Resumo de '+MES[m].toLowerCase()+' '+y+'</h3><div class="ea-scroll"><table class="ea-tb"><thead><tr><th>Funcionário</th><th>Gênero</th><th>Dias trab.</th><th>Abertura</th><th>Fechamento</th><th>Dom. trab.</th><th>Folgas</th><th>Dom. folga</th><th>Horas</th></tr></thead><tbody>'+rows.join('')+'</tbody></table></div>';
     q('#ea-body').innerHTML=h;
     q('#ea-loja').onchange=function(e){st.loja=+e.target.value;st.foco=-1;render()};
-    q('#ea-qtd').onchange=function(e){setQtd(L,+e.target.value);changed();render()};
     q('#ea-prev').onclick=function(){if(st.mes>0){st.mes--;render()}};
     q('#ea-next').onclick=function(){if(st.mes<M.length-1){st.mes++;render()}};
-    q('#ea-print').onclick=function(){window.print()};
+    q('#ea-print').onclick=function(){imprimirUmaPagina(L,R,res,y,m)};
     q('#ea-csv').onclick=function(){csv(L,res)};
     qa('.ea-chip').forEach(function(b){b.onclick=function(){var k=+b.dataset.k;st.foco=k===st.foco?-1:k;render()}});
   }
-  function setQtd(L,n){
-    n=Math.max(1,Math.min(30,Math.round(n)||1));
-    var f=L.funcionarios;
-    while(f.length<n){var nm=f.filter(function(x){return x.sexo==='M'}).length,nf=f.length-nm,sx=nm<=nf?'M':'F';f.push({nome:(sx==='M'?'Homem ':'Mulher ')+String((sx==='M'?nm:nf)+1).padStart(2,'0'),sexo:sx})}
-    f.length=n;
+  /* ---------- impressão: uma página, formato de calendário ----------
+     O botão antes chamava window.print() na página do sistema: saía a
+     barra de abas, o menu, o resumo, e o calendário quebrado em quatro ou
+     cinco folhas. Aqui a escala é remontada num documento próprio, em A4
+     deitado, e reduzida até caber numa página só — como um calendário de
+     parede. */
+  function imprimirUmaPagina(L,R,res,y,m){
+    var first=Date.UTC(y,m,1),last=Date.UTC(y,m+1,0),lead=E.dow(first);
+    var HM={};D.feriados.forEach(function(f){HM[f.data]=f.nome});
+    var emps=L.funcionarios;
+    /* Iniciais em vez do nome inteiro: numa célula de calendário com seis
+       pessoas, o nome completo não cabe de jeito nenhum. A legenda em
+       cima diz quem é cada um. */
+    function sigla(nome){
+      var p=String(nome||'').trim().split(/\s+/).filter(function(x){return x.length>2||/^[A-Z]/.test(x)});
+      if(!p.length)return '?';
+      if(p.length===1)return p[0].slice(0,3).toUpperCase();
+      return (p[0][0]+p[p.length-1][0]).toUpperCase();
+    }
+    var usadas={},siglas=emps.map(function(e){
+      var base=sigla(e.nome),sg=base,n=2;
+      while(usadas[sg]){sg=base+n;n++}
+      usadas[sg]=1;return sg;
+    });
+    var cel='';
+    for(var i=0;i<lead;i++)cel+='<div class="d out"></div>';
+    for(var t=first;t<=last;t+=DAY){
+      var ds=E.iso(t),row=res.cells[ds],hol=HM[ds],dw=E.dow(t);
+      cel+='<div class="d'+(dw===6?' sun':'')+(dw===5?' sat':'')+'">'+
+        '<div class="dn"><b>'+new Date(t).getUTCDate()+'</b><span>'+DOWS[dw]+'</span>'+
+        (hol?'<em>'+esc(hol)+'</em>':'')+'</div>';
+      if(!row){cel+='<div class="cl">fora do período</div></div>';continue}
+      var trab=[],folga=[];
+      row.forEach(function(x,k){
+        if(x&&x.s!=null)trab.push([x,k]); else if(x&&x.c==='X')folga.push(k);
+      });
+      if(!trab.length){
+        cel+='<div class="cl">'+(row[0]&&row[0].c==='H'?'feriado · fechada':'fechada')+'</div>';
+      }else{
+        /* Agrupado por turno: numa loja de doze, escrever "08:45–18:09" doze
+           vezes no mesmo quadradinho come a folha inteira e ninguém lê. Um
+           horário, as iniciais de quem faz aquele horário. */
+        var turnos={},ordem=[];
+        trab.forEach(function(pr){
+          var h=E.fmt(pr[0].s)+'–'+E.fmt(pr[0].e);
+          if(!turnos[h]){turnos[h]=[];ordem.push([h,pr[0].s])}
+          turnos[h].push(siglas[pr[1]]);
+        });
+        ordem.sort(function(a,b){return a[1]-b[1]});
+        cel+='<ul>'+ordem.map(function(o){
+          return '<li><b>'+o[0]+'</b><span>'+turnos[o[0]].join(' ')+'</span></li>';
+        }).join('')+'</ul>';
+        if(folga.length)cel+='<div class="fg">folga '+folga.map(function(k){return siglas[k]}).join(' ')+'</div>';
+      }
+      cel+='</div>';
+    }
+    var tail=(7-(lead+Math.round((last-first)/DAY)+1)%7)%7;
+    for(i=0;i<tail;i++)cel+='<div class="d out"></div>';
+
+    var leg=emps.map(function(e,k){
+      return '<span class="lg"><b>'+siglas[k]+'</b> '+esc(e.nome)+
+        ' <i>'+(e.sexo==='F'?'F':'M')+'</i></span>';
+    }).join('');
+    function hs(dw){var x=E.shiftsFor(R,dw);if(!x)return 'fechado';
+      if(x.U)return E.fmt(x.U[0])+'–'+E.fmt(x.U[1]);
+      return E.fmt(x.A[0])+'–'+E.fmt(x.F[1]);}
+
+    var doc='<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8">'+
+      '<title>Escala '+esc(L.nome)+' – '+MES[m]+' '+y+'</title><style>'+
+      '@page{size:A4 landscape;margin:7mm}'+
+      '*{box-sizing:border-box;margin:0;padding:0}'+
+      'html,body{font:11px/1.25 -apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#111}'+
+      /* A folha tem altura fixa e esconde o que passar dela. É isto que
+         garante UMA página: só reduzir o #pg com transform não resolve,
+         porque o transform encolhe a aparência e não a altura que o
+         elemento ocupa — a impressão continuaria quebrando em duas. */
+      '#folha{position:relative;width:283mm;height:196mm;overflow:hidden}'+
+      '#pg{position:absolute;top:0;left:0;width:283mm;min-height:196mm;'+
+        'display:flex;flex-direction:column;transform-origin:top left}'+
+      'h1{font-size:15px;letter-spacing:-.2px}'+
+      '.hd{display:flex;justify-content:space-between;align-items:flex-end;'+
+        'border-bottom:1.5px solid #111;padding-bottom:3px;margin-bottom:4px}'+
+      '.hd .r{text-align:right;font-size:9.5px;color:#444;line-height:1.35}'+
+      '.legs{display:flex;flex-wrap:wrap;gap:2px 10px;margin-bottom:4px;font-size:9.5px}'+
+      '.lg b{display:inline-block;min-width:22px;border:1px solid #111;border-radius:3px;'+
+        'text-align:center;padding:0 2px;margin-right:3px;font-size:9px}'+
+      '.lg i{color:#777;font-style:normal}'+
+      /* o calendário ocupa a folha toda, como um de parede: as linhas
+         crescem quando o dia tem muita gente e esticam quando sobra. */
+      '.g{flex:1;display:grid;grid-template-columns:repeat(7,1fr);gap:1.5px;'+
+        /* primeira linha é o cabeçalho dos dias da semana: fica do tamanho
+           do texto. As semanas é que esticam para encher a folha. */
+        'grid-template-rows:min-content;grid-auto-rows:minmax(min-content,1fr)}'+
+      '.dow{background:#111;color:#fff;text-align:center;font-weight:700;'+
+        'font-size:10px;padding:2.5px 0;border-radius:2px}'+
+      '.dow.s{background:#e4002b}'+
+      '.d{border:1px solid #c8c8c8;border-radius:2px;padding:2.5px 3.5px;min-height:17mm}'+
+      '.d.out{background:#f4f4f4;border-style:dashed;min-height:0}'+
+      '.d.sun{background:#fff5f6;border-color:#e4002b}'+
+      '.d.sat{background:#fafafa}'+
+      '.dn{display:flex;align-items:baseline;gap:3px;border-bottom:1px solid #eee;'+
+        'margin-bottom:1.5px;padding-bottom:1px}'+
+      '.dn b{font-size:12px}.dn span{font-size:8px;color:#888;text-transform:uppercase}'+
+      '.dn em{font-size:8px;color:#e4002b;font-style:normal;margin-left:auto;'+
+        'text-align:right;line-height:1.1}'+
+      'ul{list-style:none;font-size:10px}'+
+      'li{margin-bottom:1.5px;line-height:1.2}'+
+      'li b{display:block;font-size:9.5px;color:#000}'+
+      'li span{display:block;font-size:10.5px;letter-spacing:.3px;color:#333;word-spacing:1px}'+
+      '.fg{font-size:8.5px;color:#666;border-top:1px dotted #ddd;margin-top:1px;padding-top:1px}'+
+      '.cl{font-size:9px;color:#999;padding-top:3px}'+
+      '.ft{margin-top:4px;font-size:8.5px;color:#666;display:flex;justify-content:space-between}'+
+      '</style></head><body><div id="folha"><div id="pg">'+
+      '<div class="hd"><div><h1>'+esc(L.nome)+' · '+MES[m]+' '+y+'</h1></div>'+
+      '<div class="r">'+(L.tipo==='shopping'?'Loja de shopping':'Loja de rua')+
+      ' · seg–sex '+hs(0)+' · sáb '+hs(5)+' · dom '+hs(6)+'<br>'+
+      'Jornada '+R.jornada+' · '+R.folgasSemana+' folgas por semana · '+
+      emps.length+' funcionários</div></div>'+
+      '<div class="legs">'+leg+'</div>'+
+      '<div class="g">'+DOWS.map(function(d,i){return '<div class="dow'+(i===6?' s':'')+'">'+d+'</div>'}).join('')+cel+'</div>'+
+      '<div class="ft"><span>Escala 5x2 · Miashop</span><span>Emitida em '+
+      new Date().toLocaleDateString('pt-BR')+'</span></div>'+
+      '</div></div></body></html>';
+
+    var ifr=document.createElement('iframe');
+    ifr.setAttribute('aria-hidden','true');
+    ifr.style.cssText='position:fixed;left:-10000px;top:0;width:1100px;height:800px;border:0';
+    document.body.appendChild(ifr);
+    var d=ifr.contentWindow.document;
+    d.open();d.write(doc);d.close();
+    /* Depois de desenhado, medir e reduzir até caber na folha. A altura
+       útil do A4 deitado com 7mm de margem é 196mm; a conta é feita em
+       pixels do próprio documento, não em palpite. */
+    var fim=function(){
+      try{
+        var pg=d.getElementById('pg'),folha=d.getElementById('folha');
+        var cabe=folha.clientHeight,alto=pg.scrollHeight;
+        if(alto>cabe){
+          /* 2px de folga: a conta é em pixels fracionários e um
+             arredondamento para cima cortaria a última linha */
+          var k=Math.max(0.4,(cabe-2)/alto);
+          pg.style.transform='scale('+k+')';
+          /* alargar na mesma proporção, senão a redução deixaria uma
+             faixa branca do lado direito da folha */
+          pg.style.width=(283/k)+'mm';
+          folha.style.overflow='hidden';
+        }
+      }catch(e){}
+      try{ifr.contentWindow.focus();ifr.contentWindow.print()}catch(e){}
+      /* A janela de impressão é modal: só volta aqui depois de imprimir
+         ou cancelar. Remover o iframe antes disso cancelaria a impressão. */
+      setTimeout(function(){ifr.remove()},1000);
+    };
+    if(d.readyState==='complete')setTimeout(fim,60);else ifr.onload=function(){setTimeout(fim,60)};
   }
+
   function csv(L,res){
     var ds=Object.keys(res.cells).sort();
     var lines=[['Funcionário','Gênero'].concat(ds.map(E.br)).join(';')];
@@ -7312,45 +7475,52 @@ var EscalaApp=(function(){
     var a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='Escala '+L.nome.replace(/[\\/:*?"<>|]/g,'')+'.csv';document.body.appendChild(a);a.click();setTimeout(function(){URL.revokeObjectURL(a.href);a.remove()},500);
   }
 
+  /* Traz as filiais e as equipes do cadastro do sistema. Período, regras e
+     feriados ficam como estão: só a lista de lojas é refeita. */
+  function sincronizar(){
+    if(soLeitura||!trazerLojas)return;
+    var antes=D.lojas.length;
+    D.lojas=trazerLojas();
+    if(st.loja>=D.lojas.length)st.loja=0;
+    st.foco=-1;cache={};changed();render();
+    return {antes:antes,depois:D.lojas.length};
+  }
+
   /* ---------- lojas e equipes ---------- */
   function renderLojas(){
-    var h='<div class="ea-bar"><button id="ea-add" class="ea-pri">+ Nova loja</button><div class="ea-act"><button id="ea-exp">Exportar dados</button><label class="ea-btn">Importar dados<input id="ea-imp" type="file" accept=".json" hidden></label><button id="ea-reset">Restaurar padrão</button></div></div>';
+    var h='<div class="ea-bar"><p class="ea-src">As lojas são as <b>filiais cadastradas em Configurações</b> '+
+      'e a equipe de cada uma é o <b>cadastro de funcionários</b> daquela filial. '+
+      'Para incluir uma loja, mudar o nome, ou acertar quem trabalha onde, '+
+      'use o cadastro do sistema — aqui a escala só lê.</p>'+
+      (soLeitura?'':'<div class="ea-act"><button id="ea-sinc" class="ea-pri">Atualizar com o cadastro</button>'+
+        '<button id="ea-exp">Exportar dados</button></div>')+'</div>';
+    if(!D.lojas.length) h+='<p class="ea-empty">Nenhuma filial encontrada no cadastro.</p>';
     h+=D.lojas.map(function(L,i){
       var nm=L.funcionarios.filter(function(e){return e.sexo==='M'}).length,nf=L.funcionarios.length-nm;
       return '<details class="ea-loja"'+(i===st.loja?' open':'')+' data-i="'+i+'"><summary><span class="ea-ln">'+esc(L.nome)+'</span><span class="ea-tag '+L.tipo+'">'+(L.tipo==='shopping'?'Shopping':'Rua')+'</span><span class="ea-cnt">'+L.funcionarios.length+' funcionários · '+nm+' H / '+nf+' M</span></summary>'+
-      '<div class="ea-lf"><label class="ea-f ea-w"><span>Nome da filial</span><input data-f="nome" value="'+esc(L.nome)+'"></label>'+
-      '<label class="ea-f"><span>Tipo</span><select data-f="tipo"><option value="shopping"'+(L.tipo==='shopping'?' selected':'')+'>Shopping</option><option value="rua"'+(L.tipo==='rua'?' selected':'')+'>Rua</option></select></label>'+
-      '<label class="ea-f ea-n"><span>Funcionários</span><input data-f="qtd" type="number" min="1" max="30" value="'+L.funcionarios.length+'"></label>'+
-      '<button class="ea-ver" data-ver="'+i+'">Ver calendário</button><button class="ea-del" data-del="'+i+'">Excluir loja</button></div>'+
-      '<div class="ea-emps">'+L.funcionarios.map(function(e,k){return '<div class="ea-emp"><i class="ea-dot" style="--c:'+CORES[k%CORES.length]+'"></i><input data-e="'+k+'" data-f="enome" value="'+esc(e.nome)+'" aria-label="Nome do funcionário '+(k+1)+'"><select data-e="'+k+'" data-f="sexo" aria-label="Gênero do funcionário '+(k+1)+'"><option value="M"'+(e.sexo==='M'?' selected':'')+'>Masculino</option><option value="F"'+(e.sexo==='F'?' selected':'')+'>Feminino</option></select><button class="ea-x" data-rm="'+k+'" aria-label="Remover">×</button></div>'}).join('')+'</div></details>'}).join('');
+      '<div class="ea-lf"><span class="ea-note">Tipo <b>'+(L.tipo==='shopping'?'shopping':'rua')+'</b>, '+
+        'pelo grupo da filial em Configurações — é ele que decide o sábado de 4 horas e o domingo.</span>'+
+      '<button class="ea-ver" data-ver="'+i+'">Ver calendário</button></div>'+
+      (L.funcionarios.length
+        ? '<div class="ea-emps">'+L.funcionarios.map(function(e,k){return '<div class="ea-emp"><i class="ea-dot" style="--c:'+CORES[k%CORES.length]+'"></i><span class="ea-en">'+esc(e.nome)+'</span><span class="ea-eg'+(e.sexo?'':' semsexo')+'">'+(e.sexo==='F'?'Feminino':e.sexo==='M'?'Masculino':'sexo não informado')+'</span></div>'}).join('')+'</div>'
+        : '<p class="ea-empty">Nenhum funcionário ativo nesta filial.</p>')+
+      '</details>'}).join('');
     q('#ea-body').innerHTML=h;
     qa('.ea-loja').forEach(function(el){
-      var i=+el.dataset.i,L=D.lojas[i];
-      el.addEventListener('change',function(e){
-        var f=e.target.dataset.f,k=+e.target.dataset.e;
-        if(f==='nome')L.nome=e.target.value.trim()||L.nome;
-        else if(f==='tipo')L.tipo=e.target.value;
-        else if(f==='qtd')setQtd(L,+e.target.value);
-        else if(f==='enome')L.funcionarios[k].nome=e.target.value.trim()||L.funcionarios[k].nome;
-        else if(f==='sexo')L.funcionarios[k].sexo=e.target.value;
-        st.loja=i;changed();renderLojas();
-      });
       el.addEventListener('click',function(e){
         var b=e.target.closest('button');if(!b)return;
-        if(b.dataset.rm!=null){if(L.funcionarios.length>1){L.funcionarios.splice(+b.dataset.rm,1);st.loja=i;changed();renderLojas()}}
-        else if(b.dataset.ver!=null){st.loja=i;st.foco=-1;st.aba='cal';render()}
-        else if(b.dataset.del!=null){if(confirmar(b,'Confirmar exclusão')){D.lojas.splice(i,1);st.loja=0;changed();render()}}
+        if(b.dataset.ver!=null){st.loja=+el.dataset.i;st.foco=-1;st.aba='cal';render()}
       });
     });
-    q('#ea-add').onclick=function(){D.lojas.push({id:'L'+Date.now(),nome:'Nova loja '+(D.lojas.length+1),tipo:'rua',funcionarios:equipe(6)});st.loja=D.lojas.length-1;changed();render()};
-    q('#ea-exp').onclick=function(){var blob=new Blob([JSON.stringify(D,null,1)],{type:'application/json'});var a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='escala-miashop.json';document.body.appendChild(a);a.click();setTimeout(function(){URL.revokeObjectURL(a.href);a.remove()},500)};
-    q('#ea-imp').onchange=function(e){var f=e.target.files[0];if(!f)return;var r=new FileReader();r.onload=function(){try{var d=JSON.parse(r.result);if(!d.lojas||!d.regras)throw 0;D=d;st.loja=0;changed();render()}catch(x){alert('Arquivo inválido.')}};r.readAsText(f)};
-    q('#ea-reset').onclick=function(){if(confirmar(this,'Confirmar restauração')){D=padrao();st.loja=0;changed();render()}};
+    if(q('#ea-sinc'))q('#ea-sinc').onclick=function(){ if(sincronizar){ sincronizar() } };
+    if(q('#ea-exp'))q('#ea-exp').onclick=function(){
+      var blob=new Blob([JSON.stringify(D,null,2)],{type:'application/json'});
+      var a=document.createElement('a');a.href=URL.createObjectURL(blob);
+      a.download='Escala Miashop.json';document.body.appendChild(a);a.click();
+      setTimeout(function(){URL.revokeObjectURL(a.href);a.remove()},500);
+    };
   }
-  /* confirmação em dois cliques, sem diálogo do navegador */
-  function confirmar(b,txt){if(b.dataset.armed){return true}var o=b.textContent;b.dataset.armed=1;b.textContent=txt+'?';b.classList.add('arm');setTimeout(function(){delete b.dataset.armed;b.textContent=o;b.classList.remove('arm')},3000);return false}
 
-  /* ---------- regras ---------- */
   function regraForm(tipo){
     var R=D.regras[tipo],p=tipo;
     function hh(k,lab){var o=R[k];return '<div class="ea-hr"><span>'+lab+'</span>'+(k==='dom'?'<label class="ea-ck"><input type="checkbox" data-r="'+p+'.dom.fechado"'+(o.fechado?' checked':'')+'> Fechado</label>':'')+'<input type="time" data-r="'+p+'.'+k+'.abre" value="'+esc(o.abre)+'"'+(o.fechado?' disabled':'')+'><span>às</span><input type="time" data-r="'+p+'.'+k+'.fecha" value="'+esc(o.fecha)+'"'+(o.fechado?' disabled':'')+'></div>'}
@@ -7402,11 +7572,16 @@ var EscalaApp=(function(){
     if(!root)return;
     root.classList.add('escala-app');
     onChange=opt.onChange||null;
-    D=opt.data||load()||padrao();
+    soLeitura=!!opt.soLeitura;
+    trazerLojas=typeof opt.lojas==='function'?opt.lojas:null;
+    /* Sem load(): o localStorage era a escala particular de cada navegador.
+       Quem manda é a planilha, que chega em opt.data. */
+    D=opt.data||padrao();
+    if(!D.lojas.length&&trazerLojas)D.lojas=trazerLojas();
     shell();render();
     return api;
   }
-  var api={init:init,getData:function(){return JSON.parse(JSON.stringify(D))},setData:function(d){D=d;cache={};render()},padrao:padrao};
+  var api={init:init,getData:function(){return JSON.parse(JSON.stringify(D))},setData:function(d){D=d;cache={};render()},padrao:padrao,sincronizar:function(){return sincronizar()}};
   return api;
 })();
 
@@ -7428,16 +7603,62 @@ function escalaBemFormada(d){
     Array.isArray(d.feriados);
 }
 
+/* Gerente de filial com a aba liberada consulta a escala — a da filial dele,
+   e sem alterar nada. Quem decide o que ele vê é o servidor, que manda só a
+   loja dele; isto aqui é a tela. */
+function escalaSoLeitura(){ return !podeAprovar(); }
+
 function telaEscalas(){
-  if(!podeAprovar()){
-    return vazio('Escalas', 'Somente GERENTE RH e MASTER veem esta aba.');
-  }
   _escalasIniciado = false;          /* desenhar() esvazia o #conteudo */
-  return '<div id="escala-app"></div>';
+  let aviso = '';
+  if(escalaSoLeitura()){
+    aviso = '<div class="aviso">Você está vendo a escala da filial '+
+      '<b>'+esc(S.sessao.filial || '—')+'</b>, para consulta. '+
+      'Alterações são feitas pelo RH.</div>';
+  }else{
+    /* A regra dos domingos depende do sexo. Sem esse campo preenchido o
+       funcionário entra como homem (1 domingo de folga), e uma vendedora
+       ficaria com menos folga de domingo do que a lei do acordo prevê.
+       Melhor dizer isso em cima da escala do que deixar passar. */
+    const sem = (S.funcionarios||[]).filter(f=>recebeFolha(f) && !f.sexo);
+    if(sem.length) aviso = '<div class="aviso">'+sem.length+
+      (sem.length===1 ? ' funcionário está' : ' funcionários estão')+
+      ' sem o sexo preenchido no cadastro e '+
+      (sem.length===1?'entra':'entram')+' na escala como masculino '+
+      '(1 domingo de folga em vez de 2). Para corrigir, preencha o campo '+
+      'Sexo em Editar cadastro: '+esc(sem.slice(0,6).map(f=>f.nome).join(', '))+
+      (sem.length>6 ? ' e mais '+(sem.length-6)+'.' : '.')+'</div>';
+  }
+  return aviso + '<div id="escala-app"></div>';
+}
+
+/* ---------- as lojas da escala vêm do cadastro do sistema ----------
+   Pedido do RH: não cadastrar loja nenhuma dentro da escala. As lojas são
+   as filiais de Configurações e a equipe de cada uma é quem está lotado
+   nela no cadastro de funcionários. */
+function equipeDaFilial(nome){
+  return (S.funcionarios||[])
+    .filter(f => f.filial === nome && recebeFolha(f))
+    .sort((a,b)=>(a.nome||'').localeCompare(b.nome||'','pt-BR'))
+    .map(f => ({nome: f.nome, sexo: f.sexo === 'F' ? 'F' : 'M'}));
+}
+function lojasDoSistema(){
+  return (S.filiais||[])
+    .filter(f => String(f.ativo||'SIM').toUpperCase() !== 'NAO' &&
+                 String(f.ativo||'SIM').toUpperCase() !== 'NÃO')
+    .sort((a,b)=>(a.nome||'').localeCompare(b.nome||'','pt-BR'))
+    .map(f => ({
+      id: 'F'+(f.id || f.nome),
+      nome: f.nome,
+      /* o tipo sai do grupo da filial, o mesmo que já decide as 4 horas de
+         sábado na folha — não é mais um campo para manter à parte */
+      tipo: tipoLojaDaFilial(f.nome) === 'SHOPPING' ? 'shopping' : 'rua',
+      funcionarios: equipeDaFilial(f.nome)
+    }));
 }
 
 async function ligarEscalas(){
-  if(!podeAprovar() || _escalasIniciado) return;
+  if(_escalasIniciado) return;
   const caixa = document.getElementById('escala-app');
   if(!caixa || typeof EscalaApp === 'undefined') return;
   _escalasIniciado = true;
@@ -7481,16 +7702,58 @@ async function ligarEscalas(){
     }
   }
 
+  /* Lojas que o cadastro tem e a escala salva não: filial nova, ou a
+     primeira abertura depois desta versão. Entram sozinhas, porque uma
+     filial que não está na escala é uma filial sem escala nenhuma. */
+  if(dados && !escalaSoLeitura()){
+    const doSistema = lojasDoSistema();
+    const tem = new Set((dados.lojas||[]).map(l=>String(l.nome||'').toUpperCase()));
+    const faltando = doSistema.filter(l=>!tem.has(String(l.nome).toUpperCase()));
+    const sobrando = (dados.lojas||[]).filter(l=>!doSistema
+      .some(x=>String(x.nome).toUpperCase()===String(l.nome||'').toUpperCase()));
+    if(faltando.length || sobrando.length){
+      /* Lojas que não existem no cadastro saem, as que faltam entram. A
+         escala em si é gerada a partir disso, então nada feito à mão se
+         perde — o que o RH ajusta são as regras e o período, preservados. */
+      dados.lojas = doSistema;
+      setTimeout(()=>toast('Escala atualizada com o cadastro: '+
+        (faltando.length?faltando.length+' filial(is) incluída(s)':'')+
+        (faltando.length&&sobrando.length?' e ':'')+
+        (sobrando.length?sobrando.length+' que não existe(m) mais no cadastro retirada(s)':'')+
+        '.'), 600);
+    }
+  }
+
+  /* Gerente de filial sem escala salva: nada a mostrar. Sem isto o módulo
+     abriria o padrão e montaria as lojas a partir de S.filiais, que ele
+     tem — e ele veria a escala gerada de TODAS as filiais, que é o oposto
+     do pedido. */
+  if(escalaSoLeitura() && !dados){
+    _escalasIniciado = false;
+    caixa.innerHTML = vazio('Escala da sua filial',
+      'O RH ainda não montou a escala da filial '+esc(S.sessao.filial || '')+
+      ', ou ela foi montada para outro período.');
+    return;
+  }
+
   EscalaApp.init('#escala-app', {
     data: dados || undefined,
-    onChange: d => { S.escalas.dados = d; guardarEscalas(d); }
+    soLeitura: escalaSoLeitura(),
+    /* a função que traz as lojas do cadastro não vai para quem só
+       consulta: ela montaria a lista inteira de filiais no navegador dele */
+    lojas: escalaSoLeitura() ? null : lojasDoSistema,
+    onChange: escalaSoLeitura() ? null
+      : (d => { S.escalas.dados = d; guardarEscalas(d); })
   });
 }
 
 let _escalasTimer = null;
 function guardarEscalas(d){
-  /* O módulo avisa a cada tecla digitada num nome de funcionário. Juntar
-     as alterações evita uma ida à planilha por letra. */
+  /* Trava dupla, de propósito: o módulo já não chama isto no modo consulta,
+     e o servidor também recusa. Gravar a escala de um gerente de filial
+     apagaria as outras vinte lojas da planilha — por isso três fechaduras
+     na mesma porta. */
+  if(escalaSoLeitura()) return;
   clearTimeout(_escalasTimer);
   _escalasTimer = setTimeout(async ()=>{
     const json = JSON.stringify(d);
