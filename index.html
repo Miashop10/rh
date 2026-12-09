@@ -22,7 +22,7 @@
 </style>
 <script>
   /* Mantenha igual à constante VERSAO do Codigo.gs a cada publicação. */
-  const VERSAO_APP = '2026.12.09d';
+  const VERSAO_APP = '2026.12.09e';
 
   const API = 'https://script.google.com/macros/s/AKfycby4rQxdK27S7N_Iz7v-XdFLCsq25lrHAkNI_W1hXPTp_f0XK5gBL-Nj9EYJqNmVAEQ4/exec';
 
@@ -8212,15 +8212,19 @@ var EscalaApp=(function(){
       if(v.tipoManual==='rua'||v.tipoManual==='shopping'){
         l.tipoManual=v.tipoManual;l.tipo=v.tipoManual;
       }
-      /* a preferência de turno é por pessoa e segue a pessoa pelo nome,
-         mesmo que ela mude de posição na escala */
+      /* O que é escolha de dentro da escala segue a PESSOA, mesmo que ela
+         mude de posição: turno preferido, dias pedidos e preferência fixa.
+         O cadastro manda no nome e no sexo. */
+      var ch=function(x){return String(x==null?'':x).normalize('NFD')
+        .replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/\s+/g,' ').trim()};
       var porPessoa={};
-      (v.funcionarios||[]).forEach(function(f){
-        if(f.turno)porPessoa[String(f.nome||'').toUpperCase()]=f.turno;
-      });
+      (v.funcionarios||[]).forEach(function(f){porPessoa[f.id||ch(f.nome)]=f});
       l.funcionarios.forEach(function(f){
-        var t=porPessoa[String(f.nome||'').toUpperCase()];
-        if(t)f.turno=t;
+        var ant=porPessoa[f.id||ch(f.nome)];
+        if(!ant)return;
+        if(ant.turno)f.turno=ant.turno;
+        if(ant.pedidos&&ant.pedidos.length)f.pedidos=ant.pedidos.slice();
+        if(ant.diasPref&&ant.diasPref.length)f.diasPref=ant.diasPref.slice();
       });
       return l;
     });
@@ -8440,7 +8444,7 @@ function equipeDaFilial(nome){
   return (S.funcionarios||[])
     .filter(f => f.filial === nome && recebeFolha(f))
     .sort((a,b)=>(a.nome||'').localeCompare(b.nome||'','pt-BR'))
-    .map(f => ({nome: f.nome, sexo: f.sexo === 'F' ? 'F' : 'M'}));
+    .map(f => ({id: f.id, nome: f.nome, sexo: f.sexo === 'F' ? 'F' : 'M'}));
 }
 /* O CD não entra na escala: lá não se trabalha sábado nem domingo, que é
    justamente o que a escala 5x2 existe para resolver. Fica de fora pelo nome
@@ -8566,6 +8570,45 @@ async function ligarEscalas(){
         'seguidos. O máximo passou de 6 para 5 dias nas regras de '+
         trocou.map(x=>x==='rua'?'loja de rua':'loja de shopping').join(' e ')+
         '. A escala foi remontada dentro da regra nova.'), 1200);
+    }
+
+    /* A EQUIPE também é dado derivado do cadastro, e estava guardada dentro
+       da escala sem nunca ser reconferida: mudar o sexo em Editar cadastro
+       não chegava aqui, e a escala continuava tratando a funcionária como
+       homem — um domingo de folga em vez de dois. Reconferência na abertura,
+       preservando o que é escolha de dentro da escala: a ordem (que é o
+       número de cada um), os pedidos de folga e o turno preferido. */
+    let mexidos = {sexo:0, novos:0, sairam:0};
+    (dados.lojas||[]).forEach(l=>{
+      const doCadastro = equipeDaFilial(l.nome);
+      if(!doCadastro.length && !(l.funcionarios||[]).length) return;
+      const chave = x => String(x==null?'':x).normalize('NFD')
+        .replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/\s+/g,' ').trim();
+      const porId = {}, porNome = {};
+      doCadastro.forEach(f=>{ if(f.id) porId[f.id]=f; porNome[chave(f.nome)]=f; });
+      const vistos = {};
+      const ficam = (l.funcionarios||[]).map(f=>{
+        const novo = (f.id && porId[f.id]) || porNome[chave(f.nome)];
+        if(!novo) return null;                 /* saiu da empresa ou mudou de loja */
+        vistos[novo.id || chave(novo.nome)] = true;
+        if(f.sexo !== novo.sexo) mexidos.sexo++;
+        /* o cadastro manda no nome e no sexo; a escala guarda o resto */
+        return Object.assign({}, f, {id: novo.id, nome: novo.nome, sexo: novo.sexo});
+      }).filter(Boolean);
+      mexidos.sairam += (l.funcionarios||[]).length - ficam.length;
+      doCadastro.forEach(f=>{
+        if(vistos[f.id || chave(f.nome)]) return;
+        ficam.push(f); mexidos.novos++;        /* entra no fim, para não trocar os números */
+      });
+      l.funcionarios = ficam;
+    });
+    if(mexidos.sexo || mexidos.novos || mexidos.sairam){
+      const partes = [];
+      if(mexidos.sexo) partes.push(mexidos.sexo+' com o sexo corrigido pelo cadastro');
+      if(mexidos.novos) partes.push(mexidos.novos+' incluído(s)');
+      if(mexidos.sairam) partes.push(mexidos.sairam+' retirado(s)');
+      setTimeout(()=>toast('Escala acertada com o cadastro de funcionários: '+
+        partes.join(', ')+'.'), 1500);
     }
 
     let mudouTipo = 0;
