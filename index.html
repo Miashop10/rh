@@ -22,7 +22,7 @@
 </style>
 <script>
   /* Mantenha igual à constante VERSAO do Codigo.gs a cada publicação. */
-  const VERSAO_APP = '2026.12.09';
+  const VERSAO_APP = '2026.12.09c';
 
   const API = 'https://script.google.com/macros/s/AKfycby4rQxdK27S7N_Iz7v-XdFLCsq25lrHAkNI_W1hXPTp_f0XK5gBL-Nj9EYJqNmVAEQ4/exec';
 
@@ -458,6 +458,32 @@ select.campo,input.campo{
   font-size:15px;line-height:1;padding:0 4px}
 .escala-app .ea-chipd button:hover{color:var(--ea-red)}
 .escala-app .ea-vazio{font-style:normal;color:var(--ea-mut);font-size:12.5px;padding-top:4px}
+/* calendário de pedidos: uma linha por semana, sete dias para clicar */
+.escala-app .ea-esx{font-size:12px;color:var(--ea-mut);font-weight:400}
+.escala-app .ea-pturno{display:flex;align-items:center;gap:6px;margin-left:auto;
+  font-size:12px;font-weight:400;color:var(--ea-mut)}
+.escala-app .ea-pturno select{font-size:13px;padding:4px 6px}
+.escala-app .ea-cal{padding:10px 12px}
+.escala-app .ea-sem{display:flex;align-items:center;gap:8px;margin-bottom:4px}
+.escala-app .ea-semn{width:26px;font-size:11px;color:var(--ea-mut);text-align:right}
+.escala-app .ea-semd{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;flex:1;max-width:460px}
+.escala-app .ea-semc{font-size:11px;color:var(--ea-mut);min-width:34px}
+.escala-app .ea-sem.demais .ea-semc{color:var(--ea-warn);font-weight:700}
+.escala-app .ea-sem.cab{margin-bottom:6px}
+.escala-app .ea-dsem{font-size:10.5px;color:var(--ea-mut);text-align:center;font-weight:600}
+.escala-app .ea-dsem.dom{color:var(--ea-red)}
+.escala-app .ea-dia{display:block;width:100%;padding:6px 0;border:1px solid var(--ea-line);
+  border-radius:6px;background:var(--ea-bg);font-size:12.5px;text-align:center;
+  color:var(--ea-ink);font-family:inherit}
+.escala-app button.ea-dia{cursor:pointer}
+.escala-app button.ea-dia:hover{border-color:var(--ea-ink)}
+.escala-app .ea-dia.outro{color:var(--ea-mut);background:var(--ea-soft)}
+.escala-app .ea-dia.fora,.escala-app .ea-dia.fech{color:#bbb;background:#f7f7f7;
+  border-style:dashed;cursor:default}
+.escala-app .ea-dia.marcado{background:#2e7d32;border-color:#2e7d32;color:#fff;font-weight:700}
+.escala-app .ea-pfix{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;
+  padding:8px 12px 12px;font-size:12px;color:var(--ea-mut)}
+.escala-app .ea-pfix em{font-style:normal;font-size:11.5px;opacity:.8}
 .escala-app .ea-cel.pedida{box-shadow:inset 0 0 0 2px #2e7d32}
 .escala-app .ea-cel.pedida i{font-style:normal;font-size:9px;display:block;line-height:1}
 .escala-app .ea-ped-res{border:1px solid var(--ea-line);border-radius:8px;padding:12px 14px;
@@ -7383,6 +7409,7 @@ var EscalaEngine=(function(){
      "nesse dia já folgavam 4 e a loja ficaria com 2, abaixo do mínimo de 3"
      resolve a conversa. */
   var NOME_DIA=['segunda','terça','quarta','quinta','sexta','sábado','domingo'];
+  function pedDeNome(e,ds){return (e.pedidos||[]).indexOf(ds)>=0}
   function conferirPedidos(res,store,R){
     var emps=store.funcionarios||[],n=emps.length;
     var minDia=Math.max(1,+R.minPorDia||1);
@@ -7420,15 +7447,40 @@ var EscalaEngine=(function(){
         }else if((procura[ds]||0)>1){
           motivo=procura[ds]+' pessoas pediram esse mesmo dia e não cabem todas';
         }else{
-          /* conferência de verdade: dar a folga e ver qual regra quebra */
-          var antes=validate(store,R,{inicio:iso(res.t0),fim:iso(res.t1)},res,true);
-          var guarda=row[i];row[i]={c:'X'};
-          var dep=validate(store,R,{inicio:iso(res.t0),fim:iso(res.t1)},res,true);
-          row[i]=guarda;
-          if(dep[6]>antes[6])motivo='a loja ficaria abaixo do mínimo de '+minDia+' pessoas';
-          else if(dep[0]>antes[0])motivo='passaria do máximo de dias seguidos de trabalho em outro ponto da escala';
-          else if(dep[2]>antes[2])motivo='as '+folgas+' folgas da semana já estavam dadas em outros dias';
-          else motivo='a folga foi necessária em outro dia para fechar as regras da semana';
+          /* O caso mais comum e o mais mal explicado: a semana já tinha as
+             folgas, em outros dias. Dizer QUAIS dias — e, quando foi o
+             limite de dias seguidos que empurrou a folga para ali, dizer
+             isso também — é o que permite ao gerente conversar com o
+             funcionário em vez de só negar. */
+          var tt=parseISO(ds),seg=tt-dow(tt)*DAY,naSemana=[],forcada='';
+          for(var w=0;w<7;w++){
+            var dsw=iso(seg+w*DAY),rw=res.cells[dsw];
+            if(!rw||!rw[i]||rw[i].s!=null)continue;
+            naSemana.push(dsw);
+          }
+          if(naSemana.length>=folgas&&folgas>0){
+            /* alguma dessas folgas foi imposta pelo limite de dias seguidos? */
+            for(var z=0;z<naSemana.length&&!forcada;z++){
+              var rz=res.cells[naSemana[z]];
+              if(!rz||pedDeNome(e,naSemana[z]))continue;
+              var g2=rz[i];rz[i]={c:'A',s:0,e:1};
+              var dz=validate(store,R,{inicio:iso(res.t0),fim:iso(res.t1)},res,true);
+              rz[i]=g2;
+              if(dz[0]>0)forcada=naSemana[z];
+            }
+            motivo='as '+folgas+' folgas dessa semana ficaram em '+
+              naSemana.map(br).join(' e ')+
+              (forcada?' — a de '+br(forcada)+' foi necessária para não passar de '+
+                (+R.maxSeguidos||5)+' dias seguidos de trabalho':'');
+          }else{
+            var antes=validate(store,R,{inicio:iso(res.t0),fim:iso(res.t1)},res,true);
+            var guarda=row[i];row[i]={c:'X'};
+            var dep=validate(store,R,{inicio:iso(res.t0),fim:iso(res.t1)},res,true);
+            row[i]=guarda;
+            if(dep[6]>antes[6])motivo='a loja ficaria abaixo do mínimo de '+minDia+' pessoas';
+            else if(dep[0]>antes[0])motivo='passaria do máximo de dias seguidos de trabalho em outro ponto da escala';
+            else motivo='a folga foi necessária em outro dia para fechar as regras da semana';
+          }
         }
         negados.push({quem:e.nome,i:i,data:ds,motivo:motivo});
       });
@@ -7552,7 +7604,7 @@ var EscalaApp=(function(){
       semana:{abre:shop?'10:00':'09:00',fecha:shop?'22:00':'19:00'},
       sab:{abre:shop?'10:00':'09:00',fecha:shop?'22:00':'19:00'},
       dom:{abre:shop?'12:00':'',fecha:shop?'20:00':'',fechado:!shop},
-      antecedencia:15,jornada:'08:24',intervalo:60,folgasSemana:2,maxSeguidos:6,
+      antecedencia:15,jornada:'08:24',intervalo:60,folgasSemana:2,maxSeguidos:5,
       semFolga:[5],domMulher:2,domHomem:3,limiteSemanal:44,interjornada:11,
       minPorDia:3,feriadoContaFolga:true,sobra:'antes'
     };
@@ -7783,57 +7835,100 @@ var EscalaApp=(function(){
      continuam acima da vontade, e o que não couber aparece com o motivo na
      aba Escala. */
   function renderPedidos(){
-    var L=loja();
+    var L=loja(),M=meses();
     if(!L){q('#ea-body').innerHTML='<p class="ea-empty">Nenhuma loja.</p>';return}
+    if(st.mes==null||st.mes>=M.length){
+      var now=new Date(),k0=0;
+      M.forEach(function(x,i){if(x[0]===now.getFullYear()&&x[1]===now.getMonth())k0=i});
+      st.mes=k0;
+    }
+    var ym=M[st.mes]||[2027,0],y=ym[0],m=ym[1];
+    var R=regrasDaLoja(L),folgas=Math.max(0,+R.folgasSemana||0);
+    var HM={};D.feriados.forEach(function(f){HM[f.data]=f});
+    var t0=E.parseISO(D.periodo.inicio),t1=E.parseISO(D.periodo.fim);
+    var first=Date.UTC(y,m,1),last=Date.UTC(y,m+1,0);
+    /* o calendário começa na segunda da semana do dia 1 e termina no domingo
+       da semana do último dia: é assim que as semanas ficam inteiras, que é
+       como o RH pensa as folgas */
+    var ini=first-E.dow(first)*E.DAY, fim=last+(6-E.dow(last))*E.DAY;
+    var semanas=[];
+    for(var w=ini;w<=fim;w+=7*E.DAY){
+      var dias=[];
+      for(var d=0;d<7;d++)dias.push(w+d*E.DAY);
+      semanas.push(dias);
+    }
+    function situacao(t){
+      var ds=E.iso(t),dw=E.dow(t);
+      if(t<t0||t>t1)return {cls:'fora',tit:'fora do período da escala'};
+      if(!E.shiftsFor(R,dw))return {cls:'fech',tit:'a loja não abre neste dia'};
+      var h=HM[ds];
+      if(h&&(L.tipo==='rua'?h.fechaRua:h.fechaShopping))
+        return {cls:'fech',tit:h.nome+': a loja não abre'};
+      return {cls:'', tit:'', ok:true, feriado:h?h.nome:''};
+    }
     var h='<div class="ea-bar"><label class="ea-f"><span>Loja</span><select id="ea-ploja">'+
       D.lojas.map(function(x,i){return '<option value="'+i+'"'+(i===st.loja?' selected':'')+'>'+esc(x.nome)+'</option>'}).join('')+
       '</select></label>'+
-      '<p class="ea-src">Anote os dias que cada um pediu para folgar. A escala é '+
-      'montada tentando atender, <b>sem quebrar as regras</b>. O que não couber '+
-      'aparece na aba Escala com o motivo, para você conversar com o funcionário.</p></div>';
+      '<div class="ea-nav"><button id="ea-pprev" aria-label="Mês anterior"'+(st.mes<=0?' disabled':'')+'>‹</button>'+
+      '<strong>'+MES[m]+' '+y+'</strong>'+
+      '<button id="ea-pnext" aria-label="Próximo mês"'+(st.mes>=M.length-1?' disabled':'')+'>›</button></div>'+
+      '<p class="ea-src">Clique nos dias que cada um pediu para folgar, semana a '+
+      'semana. A escala é montada tentando atender, <b>sem quebrar as regras</b>; '+
+      'o que não couber aparece na aba Escala com o motivo.</p></div>';
     if(!L.funcionarios.length){
       h+='<p class="ea-empty">Nenhum funcionário ativo nesta filial.</p>';
       q('#ea-body').innerHTML=h;ligarPedidos(L);return;
     }
     h+='<div class="ea-peds">'+L.funcionarios.map(function(e,k){
-      var pedidos=(e.pedidos||[]).slice().sort();
-      var pref=e.diasPref||[];
+      var ped={};(e.pedidos||[]).forEach(function(x){ped[x]=1});
+      var quadro=semanas.map(function(dias,wi){
+        var pedidosNaSemana=0;
+        dias.forEach(function(t){if(ped[E.iso(t)])pedidosNaSemana++});
+        var cels=dias.map(function(t){
+          var sit=situacao(t),ds=E.iso(t),dn=new Date(t).getUTCDate();
+          var deOutroMes=(new Date(t).getUTCMonth()!==m);
+          if(!sit.ok)return '<span class="ea-dia '+sit.cls+'" title="'+esc(sit.tit)+'">'+dn+'</span>';
+          return '<button type="button" class="ea-dia livre'+(ped[ds]?' marcado':'')+
+            (deOutroMes?' outro':'')+'" data-pdia="'+k+'" data-ds="'+ds+'"'+
+            (sit.feriado?' title="'+esc(sit.feriado)+'"':'')+
+            ' aria-pressed="'+(ped[ds]?'true':'false')+'">'+dn+'</button>';
+        }).join('');
+        return '<div class="ea-sem'+(pedidosNaSemana>folgas?' demais':'')+'">'+
+          '<span class="ea-semn">'+(wi+1)+'ª</span>'+
+          '<div class="ea-semd">'+cels+'</div>'+
+          '<span class="ea-semc">'+pedidosNaSemana+'/'+folgas+'</span></div>';
+      }).join('');
       return '<div class="ea-ped"><div class="ea-pcab"><b class="ea-num">'+(k+1)+'</b>'+
         '<i class="ea-dot" style="--c:'+CORES[k%CORES.length]+'"></i>'+
-        '<span class="ea-en">'+esc(e.nome)+'</span></div>'+
-        '<div class="ea-pcorpo">'+
-          '<label class="ea-f"><span>Dia pedido</span>'+
-            '<input type="date" data-pd="'+k+'" min="'+D.periodo.inicio+'" max="'+D.periodo.fim+'"></label>'+
-          '<div class="ea-chips">'+(pedidos.length
-            ? pedidos.map(function(ds){
-                return '<span class="ea-chipd">'+E.br(ds)+' <i>'+
-                  NOME_SEM[E.dow(E.parseISO(ds))]+'</i>'+
-                  '<button data-prm="'+k+'" data-ds="'+ds+'" title="Tirar">×</button></span>'}).join('')
-            : '<em class="ea-vazio">nenhum dia pedido</em>')+'</div>'+
-          '<label class="ea-f"><span>Turno que prefere</span>'+
-            '<select data-pt="'+k+'">'+
-            '<option value=""'+(!e.turno?' selected':'')+'>Indiferente</option>'+
-            '<option value="A"'+(e.turno==='A'?' selected':'')+'>Abertura</option>'+
-            '<option value="F"'+(e.turno==='F'?' selected':'')+'>Fechamento</option>'+
-            '</select></label>'+
-          '<div class="ea-hr"><span>Prefere folgar em</span>'+
-            NOME_SEM.map(function(d,i){return '<label class="ea-ck"><input type="checkbox" data-pp="'+k+'" value="'+i+'"'+
-              (pref.indexOf(i)>=0?' checked':'')+'> '+d+'</label>'}).join('')+'</div>'+
-        '</div></div>'}).join('')+'</div>';
+        '<span class="ea-en">'+esc(e.nome)+'</span>'+
+        '<span class="ea-esx">'+(e.sexo==='F'?'Feminino':'Masculino')+'</span>'+
+        '<label class="ea-pturno"><span>Turno</span><select data-pt="'+k+'">'+
+          '<option value=""'+(!e.turno?' selected':'')+'>Indiferente</option>'+
+          '<option value="A"'+(e.turno==='A'?' selected':'')+'>Abertura</option>'+
+          '<option value="F"'+(e.turno==='F'?' selected':'')+'>Fechamento</option>'+
+        '</select></label></div>'+
+        '<div class="ea-cal">'+
+          '<div class="ea-sem cab"><span class="ea-semn"></span><div class="ea-semd">'+
+            NOME_SEM.map(function(x,i){return '<span class="ea-dsem'+(i===6?' dom':'')+'">'+x+'</span>'}).join('')+
+          '</div><span class="ea-semc">folgas</span></div>'+
+          quadro+
+        '</div>'+
+        '<div class="ea-pfix"><span>Sempre que der, prefere folgar em</span>'+
+          NOME_SEM.map(function(dnome,i){return '<label class="ea-ck"><input type="checkbox" data-pp="'+k+'" value="'+i+'"'+
+            ((e.diasPref||[]).indexOf(i)>=0?' checked':'')+'> '+dnome+'</label>'}).join('')+
+          '<em>vale para as semanas sem dia marcado</em></div>'+
+        '</div>'}).join('')+'</div>';
     q('#ea-body').innerHTML=h;
     ligarPedidos(L);
   }
   function ligarPedidos(L){
     var B=q('#ea-body');
     if(q('#ea-ploja'))q('#ea-ploja').onchange=function(e){st.loja=+e.target.value;st.foco=-1;render()};
+    if(q('#ea-pprev'))q('#ea-pprev').onclick=function(){st.mes=Math.max(0,st.mes-1);renderPedidos()};
+    if(q('#ea-pnext'))q('#ea-pnext').onclick=function(){st.mes=st.mes+1;renderPedidos()};
     B.onchange=function(e){
       var t=e.target;
-      if(t.dataset.pd!=null&&t.value){
-        var f=L.funcionarios[+t.dataset.pd];
-        f.pedidos=f.pedidos||[];
-        if(f.pedidos.indexOf(t.value)<0)f.pedidos.push(t.value);
-        mudouPedidos(L);
-      }else if(t.dataset.pt!=null){
+      if(t.dataset.pt!=null){
         L.funcionarios[+t.dataset.pt].turno=t.value;
         mudouPedidos(L);
       }else if(t.dataset.pp!=null){
@@ -7844,9 +7939,11 @@ var EscalaApp=(function(){
       }
     };
     B.onclick=function(e){
-      var b=e.target.closest('button[data-prm]');if(!b)return;
-      var f=L.funcionarios[+b.dataset.prm];
-      f.pedidos=(f.pedidos||[]).filter(function(x){return x!==b.dataset.ds});
+      var b=e.target.closest('button[data-pdia]');if(!b)return;
+      var f=L.funcionarios[+b.dataset.pdia],ds=b.dataset.ds;
+      f.pedidos=f.pedidos||[];
+      var j=f.pedidos.indexOf(ds);
+      if(j>=0)f.pedidos.splice(j,1);else f.pedidos.push(ds);
       mudouPedidos(L);
     };
   }
@@ -8453,6 +8550,24 @@ async function ligarEscalas(){
        guardada na escala — a não ser que o RH tenha marcado à mão. Reconferir
        na abertura, e não só quando a lista de lojas muda, foi o que corrigiu
        as lojas de shopping que estavam salvas como loja de rua. */
+    /* Regra nova do RH: é proibido trabalhar 6 dias seguidos, ou seja, no
+       máximo 5. A escala já salva guarda a regra antiga (6) dentro dela, e
+       mudar só o padrão não mexeria em nada do que já existe — foi o que
+       aconteceu com o tipo das lojas. Por isso a troca é feita uma vez, aqui,
+       e marcada para não voltar a mexer se o RH decidir outro número. */
+    if(!dados.regraMax5){
+      let trocou = [];
+      ['rua','shopping'].forEach(tp=>{
+        const R = (dados.regras||{})[tp];
+        if(R && (+R.maxSeguidos||0) > 5){ R.maxSeguidos = 5; trocou.push(tp); }
+      });
+      dados.regraMax5 = true;
+      if(trocou.length) setTimeout(()=>toast('Regra nova: proibido trabalhar 6 dias '+
+        'seguidos. O máximo passou de 6 para 5 dias nas regras de '+
+        trocou.map(x=>x==='rua'?'loja de rua':'loja de shopping').join(' e ')+
+        '. A escala foi remontada dentro da regra nova.'), 1200);
+    }
+
     let mudouTipo = 0;
     (dados.lojas||[]).forEach(l=>{
       const certo = (l.tipoManual==='rua'||l.tipoManual==='shopping')
