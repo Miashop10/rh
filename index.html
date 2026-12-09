@@ -22,7 +22,7 @@
 </style>
 <script>
   /* Mantenha igual à constante VERSAO do Codigo.gs a cada publicação. */
-  const VERSAO_APP = '2026.12.07c';
+  const VERSAO_APP = '2026.12.09';
 
   const API = 'https://script.google.com/macros/s/AKfycby4rQxdK27S7N_Iz7v-XdFLCsq25lrHAkNI_W1hXPTp_f0XK5gBL-Nj9EYJqNmVAEQ4/exec';
 
@@ -444,6 +444,27 @@ select.campo,input.campo{
 .escala-app .ea-aqui{display:inline-block;margin-left:10px;padding:2px 8px;border-radius:999px;
   background:var(--ea-red);color:#fff;font-style:normal;font-size:11.5px;font-weight:700;
   vertical-align:middle}
+/* ---------- pedidos de folga ---------- */
+.escala-app .ea-peds{display:grid;gap:12px}
+.escala-app .ea-ped{border:1px solid var(--ea-line);border-radius:8px;overflow:hidden}
+.escala-app .ea-pcab{display:flex;align-items:center;gap:6px;padding:8px 12px;
+  background:var(--ea-soft);font-weight:600}
+.escala-app .ea-pcorpo{display:flex;flex-wrap:wrap;align-items:flex-start;gap:12px 20px;padding:12px}
+.escala-app .ea-chips{display:flex;flex-wrap:wrap;gap:6px;flex:1;min-width:240px;padding-top:18px}
+.escala-app .ea-chipd{display:inline-flex;align-items:center;gap:5px;padding:3px 4px 3px 9px;
+  border:1px solid var(--ea-line);border-radius:999px;background:var(--ea-bg);font-size:12.5px}
+.escala-app .ea-chipd i{font-style:normal;color:var(--ea-mut);font-size:11px}
+.escala-app .ea-chipd button{border:0;background:none;cursor:pointer;color:var(--ea-mut);
+  font-size:15px;line-height:1;padding:0 4px}
+.escala-app .ea-chipd button:hover{color:var(--ea-red)}
+.escala-app .ea-vazio{font-style:normal;color:var(--ea-mut);font-size:12.5px;padding-top:4px}
+.escala-app .ea-cel.pedida{box-shadow:inset 0 0 0 2px #2e7d32}
+.escala-app .ea-cel.pedida i{font-style:normal;font-size:9px;display:block;line-height:1}
+.escala-app .ea-ped-res{border:1px solid var(--ea-line);border-radius:8px;padding:12px 14px;
+  margin-bottom:16px;background:var(--ea-soft)}
+.escala-app .ea-ped-res h4{margin:0 0 6px;font-size:14px}
+.escala-app .ea-ped-res.tem{border-color:var(--ea-warn)}
+.escala-app .ea-ped-res ul{margin:0 0 8px;padding-left:18px;font-size:13px;line-height:1.6}
 /* o número é o lugar do funcionário na escala da loja */
 .escala-app .ea-num{display:inline-block;min-width:20px;padding:1px 4px;margin-right:6px;
   border:1px solid var(--ea-line);border-radius:4px;background:var(--ea-soft);
@@ -7090,6 +7111,16 @@ var EscalaEngine=(function(){
     var tetoSab=Math.max(0,n-minDia);
     var domF=Math.max(1,+R.domMulher||2), domM=Math.max(1,+R.domHomem||3);
     var wIdx=[],mIdx=[];emps.forEach(function(e,i){(e.sexo==='F'?wIdx:mIdx).push(i)});
+    /* Pedidos de folga: o que cada funcionário pediu, por data, e o dia da
+       semana que prefere. Entram como PESO na escolha das folgas, não como
+       ordem — as regras continuam acima da vontade. O que não couber é
+       listado depois, com o motivo. */
+    var pedDe=emps.map(function(e){
+      var m={};(e.pedidos||[]).forEach(function(x){m[String(x)]=1});return m;
+    });
+    var prefDe=emps.map(function(e){
+      var m={};(e.diasPref||[]).forEach(function(x){m[+x]=1});return m;
+    });
     var run=emps.map(function(){return 0}), lastEnd=emps.map(function(){return null});
     var cells={}; /* iso -> array de {c,s,e} */
     var interMin=(+R.interjornada||11)*60;
@@ -7117,10 +7148,29 @@ var EscalaEngine=(function(){
       var cand=[];for(d=0;d<6;d++)if(!closed[d]&&!semFolga[d])cand.push(d);
       var load=[0,0,0,0,0,0,0];
       for(d=0;d<7;d++)for(i=0;i<n;i++)if(off[i][d]==='X')load[d]++;
+      /* Pedido de folga no domingo não passa pelos dias candidatos, que vão
+         de segunda a sábado: o domingo é distribuído pelo rodízio por sexo.
+         Como esse rodízio é um mínimo de domingos de folga, dar um domingo a
+         mais a quem pediu não quebra regra nenhuma — só não pode deixar a
+         loja sem o mínimo de gente. */
+      if(!closed[6]){
+        var dsDom=iso(days[6]);
+        for(i=0;i<n;i++){
+          if(off[i][6]||!pedDe[i][dsDom])continue;
+          if(load[6]>=n-minDia)continue;
+          off[i][6]='X';base[i]++;load[6]++;
+        }
+      }
       var order=[];for(i=0;i<n;i++)order.push((i+wAbs)%n);
       order.forEach(function(i){
         var need=Math.max(0,folgas-base[i]);
         if(!need||!cand.length)return;
+        /* o que este funcionário quer nesta semana, por dia */
+        var quer={};
+        for(var dq=0;dq<7;dq++){
+          if(pedDe[i][iso(days[dq])])quer[dq]=2;      /* pediu esta data */
+          else if(prefDe[i][dq])quer[dq]=1;           /* prefere este dia da semana */
+        }
         var k=Math.min(need,cand.length);
         var opts=combos(cand,k),best=null,bs=Infinity;
         var pref=((i*2+wAbs)%cand.length+cand.length)%cand.length;
@@ -7133,6 +7183,12 @@ var EscalaEngine=(function(){
           if(mx>maxSeg)sc+=1000*(mx-maxSeg);
           if(r>maxSeg-2)sc+=40*(r-(maxSeg-2));
           o.forEach(function(x){
+            if(quer[x]){
+              /* puxa para o dia pedido, mas sem esvaziar a loja: o teto é o
+                 mínimo de pessoas, igual ao do sábado */
+              if(load[x]>=n-minDia)sc+=800;
+              else sc-=quer[x]*180;
+            }
             if(folgaSab&&x===5){
               /* o teto é o mínimo de gente na loja: a preferência pelo
                  sábado não pode esvaziar a loja no dia */
@@ -7206,6 +7262,7 @@ var EscalaEngine=(function(){
     }
     var saida={cells:cells,n:n,t0:t0,t1:t1};
     ajustarSeguidos(saida,store,R,period);
+    saida.pedidos=conferirPedidos(saida,store,R);
     return saida;
   }
 
@@ -7318,6 +7375,65 @@ var EscalaEngine=(function(){
          parar. Um dia impossível não pode impedir o conserto dos outros. */
       if(!feito)pular[i+'|'+ex.d]=1;
     }
+  }
+
+  /* ---------- o que foi feito com cada pedido de folga ----------
+     O RH pediu que o sistema diga os motivos quando um pedido não couber.
+     Dizer "não deu" não ajuda ninguém a conversar com o funcionário; dizer
+     "nesse dia já folgavam 4 e a loja ficaria com 2, abaixo do mínimo de 3"
+     resolve a conversa. */
+  var NOME_DIA=['segunda','terça','quarta','quinta','sexta','sábado','domingo'];
+  function conferirPedidos(res,store,R){
+    var emps=store.funcionarios||[],n=emps.length;
+    var minDia=Math.max(1,+R.minPorDia||1);
+    var folgas=Math.max(0,+R.folgasSemana||0);
+    var semFolga={};(R.semFolga||[]).forEach(function(x){semFolga[x]=1});
+    var fora=!!R.folgaNoSabado;
+    if(fora)delete semFolga[5];
+    var atendidos=0,negados=[],total=0;
+    /* quantos pediram cada data, para explicar a disputa */
+    var procura={};
+    emps.forEach(function(e){(e.pedidos||[]).forEach(function(ds){
+      procura[ds]=(procura[ds]||0)+1;
+    })});
+    emps.forEach(function(e,i){
+      (e.pedidos||[]).forEach(function(ds){
+        var row=res.cells[ds];
+        if(!row)return;               /* fora do período da escala */
+        total++;
+        var c=row[i];
+        if(!c||c.s==null){atendidos++;return}   /* folgou, ou a loja não abriu */
+        /* não folgou: por quê? */
+        var dw=dow(parseISO(ds));
+        var folgando=0,trabalhando=0;
+        row.forEach(function(x,k){
+          if(!emps[k])return;
+          if(x&&x.s!=null)trabalhando++;else folgando++;
+        });
+        var motivo;
+        if(semFolga[dw]){
+          motivo='nesta loja não há folga em '+NOME_DIA[dw]+
+            ' (regra "Dias sem folga", na aba Regras)';
+        }else if(trabalhando-1<minDia){
+          motivo='a loja ficaria com '+(trabalhando-1)+' pessoa(s), abaixo do '+
+            'mínimo de '+minDia+' — nesse dia já folgam '+folgando;
+        }else if((procura[ds]||0)>1){
+          motivo=procura[ds]+' pessoas pediram esse mesmo dia e não cabem todas';
+        }else{
+          /* conferência de verdade: dar a folga e ver qual regra quebra */
+          var antes=validate(store,R,{inicio:iso(res.t0),fim:iso(res.t1)},res,true);
+          var guarda=row[i];row[i]={c:'X'};
+          var dep=validate(store,R,{inicio:iso(res.t0),fim:iso(res.t1)},res,true);
+          row[i]=guarda;
+          if(dep[6]>antes[6])motivo='a loja ficaria abaixo do mínimo de '+minDia+' pessoas';
+          else if(dep[0]>antes[0])motivo='passaria do máximo de dias seguidos de trabalho em outro ponto da escala';
+          else if(dep[2]>antes[2])motivo='as '+folgas+' folgas da semana já estavam dadas em outros dias';
+          else motivo='a folga foi necessária em outro dia para fechar as regras da semana';
+        }
+        negados.push({quem:e.nome,i:i,data:ds,motivo:motivo});
+      });
+    });
+    return {total:total,atendidos:atendidos,negados:negados};
   }
 
   /* validação das regras */
@@ -7457,7 +7573,8 @@ var EscalaApp=(function(){
      não grava nada — nem por acidente: sem onChange, o save() não sai do
      navegador. Se saísse, voltaria uma escala com UMA loja e apagaria as
      outras vinte na planilha. */
-  var soLeitura=false,trazerLojas=null;
+  var soLeitura=false,trazerLojas=null,onPedidos=null;
+  var NOME_SEM=['Seg','Ter','Qua','Qui','Sex','Sáb','Dom'];
 
   function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
   function q(s){return root.querySelector(s)}
@@ -7500,6 +7617,7 @@ var EscalaApp=(function(){
     '<div class="ea-top"><div><h2 class="ea-h">Escala de trabalho 5x2</h2><p class="ea-sub" id="ea-sub"></p></div>'+
     '<div class="ea-tabs" role="tablist">'+
     '<button data-aba="cal" role="tab">Escala</button>'+
+    '<button data-aba="pedidos" role="tab">Pedidos de folga</button>'+
     (soLeitura?'':'<button data-aba="lojas" role="tab">Lojas e equipes</button><button data-aba="regras" role="tab">Regras</button>')+'</div></div>'+
     '<div id="ea-body"></div>';
     qa('.ea-tabs button').forEach(function(b){b.onclick=function(){st.aba=b.dataset.aba;render()}});
@@ -7509,8 +7627,11 @@ var EscalaApp=(function(){
     var tot=D.lojas.reduce(function(s,l){return s+l.funcionarios.length},0);
     var Bd=q('#ea-body');Bd.onchange=null;Bd.onclick=null;
     q('#ea-sub').textContent=D.lojas.length+' lojas · '+tot+' funcionários · '+E.br(D.periodo.inicio)+' a '+E.br(D.periodo.fim);
-    if(soLeitura)st.aba='cal';
-    if(st.aba==='cal')renderCal();else if(st.aba==='lojas')renderLojas();else renderRegras();
+    if(soLeitura&&st.aba!=='cal'&&st.aba!=='pedidos')st.aba='cal';
+    if(st.aba==='cal')renderCal();
+    else if(st.aba==='pedidos')renderPedidos();
+    else if(st.aba==='lojas')renderLojas();
+    else renderRegras();
   }
 
   /* ---------- calendário ---------- */
@@ -7540,6 +7661,22 @@ var EscalaApp=(function(){
       (L.tipo==='rua'?botaoSabado(L):'');
     var errs=res.alertas.filter(function(a){return a.t==='erro'}),avs=res.alertas.filter(function(a){return a.t!=='erro'});
     h+='<div class="ea-val '+(errs.length?'bad':avs.length?'warn':'ok')+'">'+(res.alertas.length?res.alertas.map(function(a){return '<div>'+(a.t==='erro'?'✕ ':'! ')+esc(a.m)+'</div>'}).join(''):'<div>✓ Todas as regras atendidas neste período.</div>')+'</div>';
+    /* o que aconteceu com os pedidos de folga */
+    var pd=res.pedidos||{total:0,atendidos:0,negados:[]};
+    if(pd.total){
+      var falt=pd.negados.length;
+      h+='<div class="ea-ped-res'+(falt?' tem':'')+'">'+
+        '<h4>Pedidos de folga: '+pd.atendidos+' de '+pd.total+' atendidos</h4>'+
+        (falt
+          ? '<ul>'+pd.negados.map(function(x){
+              return '<li><b>'+esc(x.quem)+'</b> pediu '+E.br(x.data)+' — '+esc(x.motivo)+'</li>'}).join('')+'</ul>'+
+            '<p class="ea-note">A escala foi montada dentro das regras e o mais '+
+            'perto possível do que foi pedido. Para atender os dias acima seria '+
+            'preciso mudar uma regra ou a equipe.</p>'
+          : '<p class="ea-note">Todos os dias pedidos foram atendidos.</p>')+
+        '</div>';
+    }
+
     h+='<div class="ea-leg"><button class="ea-chip" data-k="-1" aria-pressed="'+(st.foco<0)+'">Todos</button>'+emps.map(function(e,i){return '<button class="ea-chip" data-k="'+i+'" aria-pressed="'+(st.foco===i)+'" style="--c:'+CORES[i%CORES.length]+'"><i></i><b class="ea-num">'+(i+1)+'</b>'+esc(e.nome)+' <small>'+(e.sexo==='F'?'F':'M')+(e.turno==='A'?' · abre':e.turno==='F'?' · fecha':'')+'</small></button>'}).join('')+'</div>';
     var first=Date.UTC(y,m,1),last=Date.UTC(y,m+1,0),lead=E.dow(first),HM={};D.feriados.forEach(function(f){HM[f.data]=f.nome});
     /* ---------- a escala em lista: um funcionário por linha, um dia por
@@ -7587,7 +7724,10 @@ var EscalaApp=(function(){
           g+='<td class="'+base+' trab" style="--c:'+cor+'" title="'+ch+'">'+
             rotulo[ch]+'</td>';
         }else if(x.c==='X'){
-          g+='<td class="'+base+' folga">Folga</td>';
+          var pediu=(emps[k].pedidos||[]).indexOf(ds)>=0;
+          g+='<td class="'+base+' folga'+(pediu?' pedida':'')+'"'+
+            (pediu?' title="Folga pedida pelo funcionário"':'')+'>Folga'+
+            (pediu?'<i>★</i>':'')+'</td>';
         }else{
           g+='<td class="'+base+' fech" title="'+(x.c==='H'?'Feriado':'Loja fechada')+'">'+
             (x.c==='H'?'Feriado':'Fechada')+'</td>';
@@ -7637,6 +7777,93 @@ var EscalaApp=(function(){
     q('#ea-csv').onclick=function(){csv(L,res)};
     qa('.ea-chip').forEach(function(b){b.onclick=function(){var k=+b.dataset.k;st.foco=k===st.foco?-1:k;render()}});
   }
+  /* ---------- pedidos de folga ----------
+     O gerente de cada filial anota aqui os dias que o pessoal dele pediu
+     para folgar. O gerador trata isso como peso, não como ordem: as regras
+     continuam acima da vontade, e o que não couber aparece com o motivo na
+     aba Escala. */
+  function renderPedidos(){
+    var L=loja();
+    if(!L){q('#ea-body').innerHTML='<p class="ea-empty">Nenhuma loja.</p>';return}
+    var h='<div class="ea-bar"><label class="ea-f"><span>Loja</span><select id="ea-ploja">'+
+      D.lojas.map(function(x,i){return '<option value="'+i+'"'+(i===st.loja?' selected':'')+'>'+esc(x.nome)+'</option>'}).join('')+
+      '</select></label>'+
+      '<p class="ea-src">Anote os dias que cada um pediu para folgar. A escala é '+
+      'montada tentando atender, <b>sem quebrar as regras</b>. O que não couber '+
+      'aparece na aba Escala com o motivo, para você conversar com o funcionário.</p></div>';
+    if(!L.funcionarios.length){
+      h+='<p class="ea-empty">Nenhum funcionário ativo nesta filial.</p>';
+      q('#ea-body').innerHTML=h;ligarPedidos(L);return;
+    }
+    h+='<div class="ea-peds">'+L.funcionarios.map(function(e,k){
+      var pedidos=(e.pedidos||[]).slice().sort();
+      var pref=e.diasPref||[];
+      return '<div class="ea-ped"><div class="ea-pcab"><b class="ea-num">'+(k+1)+'</b>'+
+        '<i class="ea-dot" style="--c:'+CORES[k%CORES.length]+'"></i>'+
+        '<span class="ea-en">'+esc(e.nome)+'</span></div>'+
+        '<div class="ea-pcorpo">'+
+          '<label class="ea-f"><span>Dia pedido</span>'+
+            '<input type="date" data-pd="'+k+'" min="'+D.periodo.inicio+'" max="'+D.periodo.fim+'"></label>'+
+          '<div class="ea-chips">'+(pedidos.length
+            ? pedidos.map(function(ds){
+                return '<span class="ea-chipd">'+E.br(ds)+' <i>'+
+                  NOME_SEM[E.dow(E.parseISO(ds))]+'</i>'+
+                  '<button data-prm="'+k+'" data-ds="'+ds+'" title="Tirar">×</button></span>'}).join('')
+            : '<em class="ea-vazio">nenhum dia pedido</em>')+'</div>'+
+          '<label class="ea-f"><span>Turno que prefere</span>'+
+            '<select data-pt="'+k+'">'+
+            '<option value=""'+(!e.turno?' selected':'')+'>Indiferente</option>'+
+            '<option value="A"'+(e.turno==='A'?' selected':'')+'>Abertura</option>'+
+            '<option value="F"'+(e.turno==='F'?' selected':'')+'>Fechamento</option>'+
+            '</select></label>'+
+          '<div class="ea-hr"><span>Prefere folgar em</span>'+
+            NOME_SEM.map(function(d,i){return '<label class="ea-ck"><input type="checkbox" data-pp="'+k+'" value="'+i+'"'+
+              (pref.indexOf(i)>=0?' checked':'')+'> '+d+'</label>'}).join('')+'</div>'+
+        '</div></div>'}).join('')+'</div>';
+    q('#ea-body').innerHTML=h;
+    ligarPedidos(L);
+  }
+  function ligarPedidos(L){
+    var B=q('#ea-body');
+    if(q('#ea-ploja'))q('#ea-ploja').onchange=function(e){st.loja=+e.target.value;st.foco=-1;render()};
+    B.onchange=function(e){
+      var t=e.target;
+      if(t.dataset.pd!=null&&t.value){
+        var f=L.funcionarios[+t.dataset.pd];
+        f.pedidos=f.pedidos||[];
+        if(f.pedidos.indexOf(t.value)<0)f.pedidos.push(t.value);
+        mudouPedidos(L);
+      }else if(t.dataset.pt!=null){
+        L.funcionarios[+t.dataset.pt].turno=t.value;
+        mudouPedidos(L);
+      }else if(t.dataset.pp!=null){
+        var g=L.funcionarios[+t.dataset.pp],v=+t.value;
+        g.diasPref=(g.diasPref||[]).filter(function(x){return x!==v});
+        if(t.checked)g.diasPref.push(v);
+        mudouPedidos(L);
+      }
+    };
+    B.onclick=function(e){
+      var b=e.target.closest('button[data-prm]');if(!b)return;
+      var f=L.funcionarios[+b.dataset.prm];
+      f.pedidos=(f.pedidos||[]).filter(function(x){return x!==b.dataset.ds});
+      mudouPedidos(L);
+    };
+  }
+  /* Quem só consulta a escala pode mesmo assim informar os pedidos da loja
+     dele — e só isso. Por isso a gravação dos pedidos tem caminho próprio:
+     o save() inteiro continua trancado no modo consulta. */
+  function mudouPedidos(L){
+    cache={};
+    if(soLeitura){
+      if(onPedidos)onPedidos(L.nome,L.funcionarios.map(function(f){
+        return {nome:f.nome,pedidos:f.pedidos||[],diasPref:f.diasPref||[],
+          turno:f.turno||''};
+      }));
+    }else changed();
+    renderPedidos();
+  }
+
   /* ---------- movimento de sábado, por filial ----------
      Pedido do RH: nas lojas de rua, marcar se o sábado tem muito movimento.
      Marcado, ninguém folga no sábado. Desmarcado, as folgas da semana vão
@@ -8041,6 +8268,7 @@ var EscalaApp=(function(){
     root.classList.add('escala-app');
     onChange=opt.onChange||null;
     soLeitura=!!opt.soLeitura;
+    onPedidos=opt.onPedidos||null;
     trazerLojas=typeof opt.lojas==='function'?opt.lojas:null;
     /* Sem load(): o localStorage era a escala particular de cada navegador.
        Quem manda é a planilha, que chega em opt.data. */
@@ -8273,6 +8501,9 @@ async function ligarEscalas(){
   EscalaApp.init('#escala-app', {
     data: dados || undefined,
     soLeitura: escalaSoLeitura(),
+    /* O gerente de filial não grava a escala, mas informa os pedidos de
+       folga do pessoal dele — caminho próprio, que o servidor confere. */
+    onPedidos: (nomeLoja, pedidos) => guardarPedidos(nomeLoja, pedidos),
     /* a função que traz as lojas do cadastro não vai para quem só
        consulta: ela montaria a lista inteira de filiais no navegador dele */
     lojas: escalaSoLeitura() ? null : lojasDoSistema,
@@ -8282,6 +8513,23 @@ async function ligarEscalas(){
 }
 
 let _escalasTimer = null;
+let _pedidosTimer = null, _pedidosFila = {};
+function guardarPedidos(nomeLoja, pedidos){
+  _pedidosFila[nomeLoja] = pedidos;
+  clearTimeout(_pedidosTimer);
+  _pedidosTimer = setTimeout(async ()=>{
+    const fila = _pedidosFila; _pedidosFila = {};
+    for(const loja of Object.keys(fila)){
+      try{
+        await api('salvarPedidosFolga', {loja, pedidos: fila[loja]}, {silencioso:true});
+      }catch(e){
+        toast('Não consegui guardar os pedidos de folga: '+e.message+
+          ' O que você anotou está só nesta tela — recarregue e tente de novo.', true);
+      }
+    }
+  }, 1200);
+}
+
 function guardarEscalas(d){
   /* Trava dupla, de propósito: o módulo já não chama isto no modo consulta,
      e o servidor também recusa. Gravar a escala de um gerente de filial
