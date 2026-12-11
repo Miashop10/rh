@@ -22,7 +22,7 @@
 </style>
 <script>
   /* Mantenha igual à constante VERSAO do Codigo.gs a cada publicação. */
-  const VERSAO_APP = '2026.12.09e';
+  const VERSAO_APP = '2026.12.10b';
 
   const API = 'https://script.google.com/macros/s/AKfycby4rQxdK27S7N_Iz7v-XdFLCsq25lrHAkNI_W1hXPTp_f0XK5gBL-Nj9EYJqNmVAEQ4/exec';
 
@@ -484,6 +484,23 @@ select.campo,input.campo{
 .escala-app .ea-pfix{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;
   padding:8px 12px 12px;font-size:12px;color:var(--ea-mut)}
 .escala-app .ea-pfix em{font-style:normal;font-size:11.5px;opacity:.8}
+/* mínimo de pessoas por filial */
+.escala-app .ea-minf{margin-top:18px}
+.escala-app .ea-minl{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));
+  gap:8px 16px;margin-top:10px}
+.escala-app .ea-minr{display:flex;align-items:center;gap:10px;padding:7px 10px;
+  border:1px solid var(--ea-line);border-radius:8px;flex-wrap:wrap}
+.escala-app .ea-minr.tem{border-color:var(--ea-ink)}
+.escala-app .ea-minn{flex:1;font-size:13px;font-weight:600;min-width:120px}
+.escala-app .ea-minn em{display:block;font-style:normal;font-size:11px;
+  color:var(--ea-mut);font-weight:400}
+.escala-app .ea-minc{display:flex;align-items:center;gap:5px;font-size:11.5px;
+  color:var(--ea-mut)}
+.escala-app .ea-minr input[type=number]{width:60px;text-align:center}
+.escala-app .ea-minr input[type=time]{width:92px}
+.escala-app .ea-minr select{font-size:12.5px;padding:4px 6px}
+.escala-app .ea-minw{flex-basis:100%;font-style:normal;font-size:11.5px;
+  color:var(--ea-red);font-weight:600}
 .escala-app .ea-cel.pedida{box-shadow:inset 0 0 0 2px #2e7d32}
 .escala-app .ea-cel.pedida i{font-style:normal;font-size:9px;display:block;line-height:1}
 .escala-app .ea-ped-res{border:1px solid var(--ea-line);border-radius:8px;padding:12px 14px;
@@ -7100,8 +7117,11 @@ var EscalaEngine=(function(){
     var start=open-(+R.antecedencia||0);
     var avail=close-start;
     if(avail<=need){
-      var s=R.sobra==='depois'?start:close-need;
-      return {U:[s,s+need]};
+      /* Dia curto — o domingo de 6 horas de Itapoá, por exemplo. Antes o
+         turno era esticado até a jornada cheia e começava ANTES de a loja
+         abrir (06:36 numa loja que abre às 10:00). Num dia em que a loja
+         abre menos do que a jornada, trabalha-se o que a loja abre. */
+      return {U:[start,close]};
     }
     return {A:[start,start+need],F:[close-need,close]};
   }
@@ -7559,7 +7579,12 @@ var EscalaEngine=(function(){
     for(var dd=0;dd<7;dd++)if(shiftsFor(R,dd))diasAbertos++;
     /* dizer EM QUAL bloco mexer: as regras são duas, uma para loja de rua e
        outra para shopping, e mexer na errada não muda nada nesta tela */
-    var bloco='"Lojas de '+(store.tipo==='shopping'?'shopping':'rua')+'"';
+    /* De onde veio o mínimo: do bloco do tipo ou do campo próprio da filial.
+       Apontar o lugar errado faz o RH mexer na regra e nada acontecer — foi
+       exatamente a reclamação de segunda. */
+    var bloco=R.minDaFilial
+      ? '"Mínimo de pessoas na loja, por filial", na linha de '+(store.nome||'sua loja')
+      : '"Lojas de '+(store.tipo==='shopping'?'shopping':'rua')+'"';
     var precisaFora=Math.ceil(n*folgas/Math.max(1,diasAbertos));
     if(n-minDia<1&&folgas>0){
       alerts.push({t:'erro',m:'A equipe tem '+n+' pessoa(s) e o mínimo na loja é '+
@@ -7639,14 +7664,40 @@ var EscalaApp=(function(){
      filial, porque o movimento de sábado muda de loja para loja. */
   function regrasDaLoja(L){
     var R=D.regras[L.tipo];
-    if(L.tipo!=='rua')return R;
-    var cheio=L.sabadoCheio!==false;   /* sem o campo: como era antes */
+    /* O mínimo de pessoas na loja é por FILIAL quando ela tem o seu: uma
+       loja de 12 pessoas e uma de 4 não aguentam o mesmo número. Em branco,
+       vale o do tipo (rua ou shopping). */
+    var meu=minDaLoja(L);
+    var dom=domDaLoja(L);
+    if(L.tipo!=='rua'&&meu==null&&dom==null)return R;
     var c=JSON.parse(JSON.stringify(R));
-    var sf=(c.semFolga||[]).filter(function(x){return x!==5});
-    if(cheio){sf.push(5);c.folgaNoSabado=false}
-    else{c.folgaNoSabado=true}
-    c.semFolga=sf;
+    if(meu!=null){c.minPorDia=meu;c.minDaFilial=true}
+    /* Domingo por filial: há loja de rua que abre domingo (Itapoá) e, nela,
+       o domingo entra no rodízio de folgas como em qualquer loja aberta —
+       inclusive pode ser pedido como folga. */
+    if(dom===false){c.dom={abre:'',fecha:'',fechado:true}}
+    else if(dom===true){
+      c.dom={abre:L.domIni||R.semana.abre,fecha:L.domFim||R.semana.fecha,fechado:false};
+    }
+    if(L.tipo==='rua'){
+      var cheio=L.sabadoCheio!==false;   /* sem o campo: como era antes */
+      var sf=(c.semFolga||[]).filter(function(x){return x!==5});
+      if(cheio){sf.push(5);c.folgaNoSabado=false}
+      else{c.folgaNoSabado=true}
+      c.semFolga=sf;
+    }
     return c;
+  }
+  /* true = abre domingo, false = não abre, null = segue a regra do tipo */
+  function domDaLoja(L){
+    if(!L||L.domingoAbre===undefined||L.domingoAbre===null||L.domingoAbre==='')return null;
+    return !!L.domingoAbre;
+  }
+  function minDaLoja(L){
+    var v=L&&L.minPorDiaLoja;
+    if(v===''||v==null)return null;
+    v=+v;
+    return (isFinite(v)&&v>0)?v:null;
   }
   function result(i){
     if(cache[i])return cache[i];
@@ -7834,6 +7885,15 @@ var EscalaApp=(function(){
      para folgar. O gerador trata isso como peso, não como ordem: as regras
      continuam acima da vontade, e o que não couber aparece com o motivo na
      aba Escala. */
+  /* Funcionário da filial que não está na escala: dizer quem e por quê, em
+     vez de deixar o nome simplesmente sumir da tela. */
+  function quemFicouDeFora(L){
+    var fora=L.fora||[];
+    if(!fora.length)return '';
+    return '<p class="ea-src ea-fora"><b>Não entram na escala:</b> '+
+      fora.map(function(x){return esc(x.nome)+' ('+esc(x.motivo)+')'}).join(', ')+
+      '. Só entram quem está como <b>empregado</b> ou em <b>aviso prévio</b>.</p>';
+  }
   function renderPedidos(){
     var L=loja(),M=meses();
     if(!L){q('#ea-body').innerHTML='<p class="ea-empty">Nenhuma loja.</p>';return}
@@ -7874,7 +7934,8 @@ var EscalaApp=(function(){
       '<button id="ea-pnext" aria-label="Próximo mês"'+(st.mes>=M.length-1?' disabled':'')+'>›</button></div>'+
       '<p class="ea-src">Clique nos dias que cada um pediu para folgar, semana a '+
       'semana. A escala é montada tentando atender, <b>sem quebrar as regras</b>; '+
-      'o que não couber aparece na aba Escala com o motivo.</p></div>';
+      'o que não couber aparece na aba Escala com o motivo.</p>'+
+      quemFicouDeFora(L)+'</div>';
     if(!L.funcionarios.length){
       h+='<p class="ea-empty">Nenhum funcionário ativo nesta filial.</p>';
       q('#ea-body').innerHTML=h;ligarPedidos(L);return;
@@ -8209,6 +8270,10 @@ var EscalaApp=(function(){
       var v=porNome[String(l.nome||'').toUpperCase()];
       if(!v)return l;
       if(v.sabadoCheio!==undefined)l.sabadoCheio=v.sabadoCheio;
+      if(v.minPorDiaLoja!==undefined)l.minPorDiaLoja=v.minPorDiaLoja;
+      if(v.domingoAbre!==undefined)l.domingoAbre=v.domingoAbre;
+      if(v.domIni!==undefined)l.domIni=v.domIni;
+      if(v.domFim!==undefined)l.domFim=v.domFim;
       if(v.tipoManual==='rua'||v.tipoManual==='shopping'){
         l.tipoManual=v.tipoManual;l.tipo=v.tipoManual;
       }
@@ -8267,6 +8332,7 @@ var EscalaApp=(function(){
           ? 'muito movimento, ninguém folga'
           : 'pouco movimento, equipe menor')+'</b> — muda no botão do calendário.':'')+'</span>'+
       '<button class="ea-ver" data-ver="'+i+'">Ver escala</button></div>'+
+      quemFicouDeFora(L)+
       (L.funcionarios.length
         ? '<div class="ea-emps">'+L.funcionarios.map(function(e,k){return '<div class="ea-emp"><b class="ea-num">'+(k+1)+'</b><i class="ea-dot" style="--c:'+CORES[k%CORES.length]+'"></i><span class="ea-en">'+esc(e.nome)+'</span><span class="ea-eg'+(e.sexo?'':' semsexo')+'">'+(e.sexo==='F'?'Feminino':e.sexo==='M'?'Masculino':'sexo não informado')+'</span>'+
         (soLeitura
@@ -8331,6 +8397,42 @@ var EscalaApp=(function(){
       '<label class="ea-ck ea-blk"><input type="checkbox" data-r="'+p+'.feriadoContaFolga"'+(R.feriadoContaFolga?' checked':'')+'> Feriado com loja fechada conta como folga da semana</label>'+
       '<button class="ea-rst" data-rst="'+p+'">Voltar às regras padrão</button></section>';
   }
+  /* Mínimo de pessoas por filial: em branco, segue o do tipo. */
+  function minPorFilial(){
+    if(!D.lojas.length)return '';
+    return '<section class="ea-rg ea-minf"><h3 class="ea-h3">Regras por filial</h3>'+
+      '<p class="ea-src">O que for deixado em branco segue a regra do tipo da '+
+      'filial. O mínimo de pessoas é o que decide quantas folgas cabem no mesmo '+
+      'dia; o domingo vale para a loja que abre fora do padrão do tipo dela — e '+
+      'numa loja que abre domingo, o domingo passa a poder ser folga.</p>'+
+      '<div class="ea-minl">'+D.lojas.map(function(L,i){
+        var padrao=+D.regras[L.tipo].minPorDia||1, meu=minDaLoja(L);
+        var eq=L.funcionarios.length, dom=domDaLoja(L);
+        var padraoDom=!(D.regras[L.tipo].dom||{}).fechado;
+        var abre=(dom==null?padraoDom:dom);
+        return '<div class="ea-minr'+(meu!=null||dom!=null?' tem':'')+'">'+
+          '<span class="ea-minn">'+esc(L.nome)+'<em>'+eq+' funcionário(s) · '+
+            (L.tipo==='shopping'?'shopping':'rua')+'</em></span>'+
+          '<label class="ea-minc"><span>Mínimo</span>'+
+            '<input type="number" min="1" max="99" data-minf="'+i+'" value="'+
+            (meu!=null?meu:'')+'" placeholder="'+padrao+'"></label>'+
+          '<label class="ea-minc"><span>Domingo</span>'+
+            '<select data-domf="'+i+'">'+
+              '<option value=""'+(dom==null?' selected':'')+'>'+
+                (padraoDom?'abre (padrão do tipo)':'fechado (padrão do tipo)')+'</option>'+
+              '<option value="1"'+(dom===true?' selected':'')+'>abre</option>'+
+              '<option value="0"'+(dom===false?' selected':'')+'>fechado</option>'+
+            '</select></label>'+
+          (dom===true
+            ? '<label class="ea-minc"><span>das</span><input type="time" data-domi="'+i+'" value="'+
+              esc(L.domIni||D.regras[L.tipo].semana.abre||'')+'"></label>'+
+              '<label class="ea-minc"><span>às</span><input type="time" data-domfim="'+i+'" value="'+
+              esc(L.domFim||D.regras[L.tipo].semana.fecha||'')+'"></label>'
+            : '')+
+          (meu!=null&&meu>=eq&&eq?'<em class="ea-minw">com '+eq+' na equipe, '+
+            'ninguém sobra para folgar</em>':'')+
+          '</div>'}).join('')+'</div></section>';
+  }
   function renderRegras(){
     var h='<div class="ea-per"><label class="ea-f"><span>Início da escala</span><input type="date" id="ea-ini" value="'+D.periodo.inicio+'"></label><label class="ea-f"><span>Fim da escala</span><input type="date" id="ea-fim" value="'+D.periodo.fim+'"></label><p>Qualquer mudança refaz a escala de todas as lojas na hora.</p></div>';
     /* o bloco da loja que está sendo vista vem primeiro */
@@ -8338,6 +8440,7 @@ var EscalaApp=(function(){
     h+='<div class="ea-rgs">'+(daLoja==='rua'
       ? regraForm('rua')+regraForm('shopping')
       : regraForm('shopping')+regraForm('rua'))+'</div>';
+    h+=minPorFilial();
     h+='<h3 class="ea-h3">Feriados</h3><div class="ea-scroll"><table class="ea-tb ea-fer"><thead><tr><th>Data</th><th>Feriado</th><th>Rua fechada</th><th>Shopping fechado</th><th></th></tr></thead><tbody>'+
       D.feriados.map(function(f,i){return '<tr data-i="'+i+'"><td><input type="date" data-h="data" value="'+esc(f.data)+'"></td><td><input data-h="nome" value="'+esc(f.nome)+'"></td><td><input type="checkbox" data-h="fechaRua"'+(f.fechaRua?' checked':'')+'></td><td><input type="checkbox" data-h="fechaShopping"'+(f.fechaShopping?' checked':'')+'></td><td><button class="ea-x" data-hrm="'+i+'" aria-label="Remover feriado">×</button></td></tr>'}).join('')+
       '</tbody></table></div><button id="ea-hadd">+ Adicionar feriado</button>'+
@@ -8347,6 +8450,21 @@ var EscalaApp=(function(){
     B.onchange=function(e){
       var t=e.target;
       if(t.id==='ea-ini'||t.id==='ea-fim'){if(t.value){D.periodo[t.id==='ea-ini'?'inicio':'fim']=t.value;st.mes=null}}
+      else if(t.dataset.minf!=null){
+        /* vazio: a filial volta a seguir a regra do tipo dela */
+        var Lm=D.lojas[+t.dataset.minf];
+        if(Lm)Lm.minPorDiaLoja=(t.value===''?'':(+t.value||''));
+      }
+      else if(t.dataset.domf!=null){
+        var Ld=D.lojas[+t.dataset.domf];
+        if(Ld)Ld.domingoAbre=(t.value===''?'':(t.value==='1'));
+      }
+      else if(t.dataset.domi!=null){
+        var Li=D.lojas[+t.dataset.domi];if(Li)Li.domIni=t.value;
+      }
+      else if(t.dataset.domfim!=null){
+        var Lf=D.lojas[+t.dataset.domfim];if(Lf)Lf.domFim=t.value;
+      }
       else if(t.dataset.r){var p=t.dataset.r.split('.'),o=D.regras;for(var i=0;i<p.length-1;i++)o=o[p[i]];var k=p[p.length-1];if(k==='jornada'&&!/^\d{1,2}:\d{2}$/.test(t.value)){renderRegras();return}o[k]=t.type==='checkbox'?t.checked:(t.type==='number'?(+t.value||0):t.value)}
       else if(t.dataset.sf){var R=D.regras[t.dataset.sf],v=+t.value;R.semFolga=R.semFolga.filter(function(x){return x!==v});if(t.checked)R.semFolga.push(v)}
       else if(t.dataset.h){var f=D.feriados[+t.closest('tr').dataset.i];f[t.dataset.h]=t.type==='checkbox'?t.checked:t.value}
@@ -8385,7 +8503,10 @@ var EscalaApp=(function(){
     shell();render();
     return api;
   }
-  var api={init:init,getData:function(){return JSON.parse(JSON.stringify(D))},setData:function(d){D=d;cache={};render()},padrao:padrao,sincronizar:function(){return sincronizar()},mesclarLojas:mesclarLojas};
+  var api={init:init,getData:function(){return JSON.parse(JSON.stringify(D))},setData:function(d){D=d;cache={};render()},padrao:padrao,sincronizar:function(){return sincronizar()},mesclarLojas:mesclarLojas,
+    /* as regras efetivas de uma loja: as do tipo dela, com o que a filial
+       tiver de próprio por cima (mínimo de pessoas, domingo, sábado) */
+    regrasDaLoja:function(L){return regrasDaLoja(L)}};
   return api;
 })();
 
@@ -8440,9 +8561,18 @@ function telaEscalas(){
    Pedido do RH: não cadastrar loja nenhuma dentro da escala. As lojas são
    as filiais de Configurações e a equipe de cada uma é quem está lotado
    nela no cadastro de funcionários. */
+/* O nome da filial casa sem acento e sem espaço dobrado, como no resto do
+   sistema. Com a comparação crua, um funcionário cadastrado em "ITAPOA" não
+   entrava na loja "ITAPOÁ" da escala — ele simplesmente sumia, sem aviso
+   nenhum, e ninguém o via na escala daquela loja. */
+function mesmaFilialTela(a, b){
+  const ch = x => String(x==null?'':x).normalize('NFD')
+    .replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/\s+/g,' ').trim();
+  return ch(a) === ch(b);
+}
 function equipeDaFilial(nome){
   return (S.funcionarios||[])
-    .filter(f => f.filial === nome && recebeFolha(f))
+    .filter(f => mesmaFilialTela(f.filial, nome) && recebeFolha(f))
     .sort((a,b)=>(a.nome||'').localeCompare(b.nome||'','pt-BR'))
     .map(f => ({id: f.id, nome: f.nome, sexo: f.sexo === 'F' ? 'F' : 'M'}));
 }
@@ -8486,6 +8616,15 @@ function origemDoTipo(nome){
   if(g === 'SHOPPING' || g === 'RUA') return 'grupo da filial';
   return pareceShopping(nome) ? 'reconhecido pelo nome' : 'padrão (rua)';
 }
+/* Quem é da filial mas NÃO entra na escala, e por quê. Sem isto o
+   funcionário simplesmente sumia da escala da loja dele, sem explicação —
+   e o gerente só percebia procurando o nome. */
+function foraDaEquipe(nome){
+  return (S.funcionarios||[])
+    .filter(f => mesmaFilialTela(f.filial, nome) && !recebeFolha(f))
+    .map(f => ({nome: f.nome,
+      motivo: ((SITUACOES[f.status]||{}).rotulo || 'situação não informada')}));
+}
 function lojasDoSistema(){
   return (S.filiais||[])
     .filter(f => String(f.ativo||'SIM').toUpperCase() !== 'NAO' &&
@@ -8497,7 +8636,8 @@ function lojasDoSistema(){
       nome: f.nome,
       tipo: tipoDaFilial(f.nome),
       origemTipo: origemDoTipo(f.nome),
-      funcionarios: equipeDaFilial(f.nome)
+      funcionarios: equipeDaFilial(f.nome),
+      fora: foraDaEquipe(f.nome)
     }));
 }
 
@@ -8601,6 +8741,7 @@ async function ligarEscalas(){
         ficam.push(f); mexidos.novos++;        /* entra no fim, para não trocar os números */
       });
       l.funcionarios = ficam;
+      l.fora = foraDaEquipe(l.nome);
     });
     if(mexidos.sexo || mexidos.novos || mexidos.sairam){
       const partes = [];
